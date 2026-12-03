@@ -2,7 +2,7 @@
 # @language = ara
 # @font = Noto_Sans_Arabic/NotoSansArabic-Regular.ttf
 # @langname = العربية
-# @author = XIMOD Team (traduction automatique, à relire)
+# @author = XIMOD Team (traduction automatique, relue entièrement par le commanditaire le 30 novembre 2026)
 
 app-title = XIMOD Translator
 app-version = الإصدار { $version }
@@ -1373,6 +1373,9 @@ online-browser-hint = يتلقى المساعد تعليمات ترجمة متب
 browser-site-google = ترجمة Google
 browser-assistant-opened = يُفتح { $site } مع التعليمات والسطر، المنسوخين أيضًا إلى الحافظة: إذا كانت الصفحة فارغة، الصق (Ctrl+V).
 browser-too-long = السطر أطول من أن يوضع في عنوان: النص في الحافظة؛ الصقه في { $site } (Ctrl+V).
+browser-part = أُرسل الجزء { $part } / { $parts } إلى { $site } الذي يترجم { $max } حرفًا على الأكثر في المرة الواحدة؛ وهو أيضًا في الحافظة: إذا كانت الصفحة فارغة فالصقه (Ctrl+V). { $key } للجزء التالي.
+browser-part-last = أُرسل الجزء الأخير ({ $part } / { $parts }) إلى { $site }؛ وهو أيضًا في الحافظة: إذا كانت الصفحة فارغة فالصقه (Ctrl+V).
+browser-opened-copied = يُفتح { $site } مع السطر، المنسوخ أيضًا في الحافظة: إذا كانت الصفحة فارغة فالصقه (Ctrl+V).
 browser-site-deepl = DeepL
 browser-site-chatgpt = ChatGPT
 browser-site-claude = Claude

@@ -62,7 +62,18 @@ pub fn get_icon_path() -> Option<PathBuf> {
         }
     }
 
-    None
+    // The icon shipped with the assets (next to the executable, in a macOS
+    // bundle, or in the working folder of a development build): until now
+    // the packages carried it without the window using it.
+    let rel = Path::new("assets")
+        .join("icons")
+        .join("ximod-translator_256x256.png");
+    let mut candidates = vec![exe_dir.join(&rel)];
+    if let Some(up) = exe_dir.parent() {
+        candidates.push(up.join("Resources").join(&rel));
+    }
+    candidates.push(rel);
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 /// Load the application icon as IconData for eframe

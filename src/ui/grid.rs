@@ -1621,6 +1621,10 @@ pub fn draw(
                 // explicit tooltip, or it would appear twice.
                 row.col(|ui| paint_label(ui, &entries[idx].edid, false));
                 row.col(|ui| {
+                    // The source is read-only but its text can be selected
+                    // and copied (Ctrl+C) — recette du 30 novembre 2026; a
+                    // click without a drag still selects the row.
+                    let mut text_resp: Option<egui::Response> = None;
                     if show_special && crate::replace::has_special(&entries[idx].source) {
                         ui.painter().rect_filled(ui.max_rect(), 0.0, color);
                         let job = crate::ui::special::job(
@@ -1631,7 +1635,7 @@ pub fn draw(
                             src_w,
                             false,
                         );
-                        ui.add(egui::Label::new(job).wrap().selectable(false));
+                        text_resp = Some(ui.add(egui::Label::new(job).wrap().selectable(true)));
                     } else if crate::text::bidi::needed(&entries[idx].source, rtl.0) {
                         // E-08: the source in visual order.
                         ui.painter().rect_filled(ui.max_rect(), 0.0, color);
@@ -1646,7 +1650,28 @@ pub fn draw(
                         );
                         crate::ui::bidi::paint(ui, &laid, area, dark);
                     } else {
-                        paint_label(ui, &entries[idx].source, true);
+                        ui.painter().rect_filled(ui.max_rect(), 0.0, color);
+                        text_resp = Some(
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&entries[idx].source).color(dark),
+                                )
+                                .wrap()
+                                .selectable(true),
+                            ),
+                        );
+                    }
+                    if let Some(resp) = &text_resp {
+                        if resp.clicked() {
+                            out.row_clicked = Some((idx, resp.ctx.input(|i| i.modifiers)));
+                        }
+                        if resp.secondary_clicked() {
+                            out.row_right_clicked = Some(idx);
+                        }
+                        if resp.double_clicked() {
+                            out.row_double_clicked = Some(idx);
+                        }
+                        crate::ui::menus::context_menu(resp, |ui| menu_ui(ui, &mut out));
                     }
                     // The rich tooltip (A-16), or the whole text.
                     let hover = ui.interact(

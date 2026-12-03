@@ -7,7 +7,7 @@ Fallout 4, Fallout 76 et Starfield — sous Windows, Linux et macOS. Compagnon d
 33 langues d'interface ; il affiche les textes de droite à gauche (arabe,
 persan, hébreu…) et convertit le chinois simplifié et traditionnel.
 
-Version courante : **0.5.0** (24 novembre 2026). Le détail des versions est dans
+Version courante : **0.5.1** (3 décembre 2026). Le détail des versions est dans
 [`CHANGELOG.md`](CHANGELOG.md) ; la documentation en ligne est le
 [wiki](../../wiki), en anglais ; le manuel complet, en français et en anglais,
 est livré dans `Manuals/` avec chaque paquet (**F1** dans l'application).

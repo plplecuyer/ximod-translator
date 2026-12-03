@@ -139,3 +139,50 @@ fn the_staged_folder_carries_the_cited_fonts_and_the_link() {
     }
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// Les images et les icônes livrées servent toutes (3 décembre 2026) : la
+/// barre de progression de l'écran d'accueil (`barre.png`, `cadre.png`)
+/// a disparu avec E-13, les icônes de `images/icons` n'étaient jamais
+/// livrées, les tailles d'icône 16 à 512 et `ximod-tools.*` n'étaient
+/// lues par rien. Chaque drapeau est cité par `Countries.json`.
+#[test]
+fn the_shipped_images_are_used() {
+    let names = |dir: &str| -> BTreeSet<String> {
+        std::fs::read_dir(root().join(dir))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .filter(|n| n != ".gitkeep")
+            .collect()
+    };
+    let set = |v: &[&str]| -> BTreeSet<String> { v.iter().map(|s| s.to_string()).collect() };
+    assert_eq!(names("assets/images"), set(&["splash.png", "svg"]));
+    assert_eq!(
+        names("assets/icons"),
+        set(&[
+            "ximod-translator.icns",
+            "ximod-translator.ico",
+            "ximod-translator_256x256.png",
+        ])
+    );
+    // At the root of assets: folders and the README only.
+    for n in names("assets") {
+        let p = root().join("assets").join(&n);
+        assert!(
+            p.is_dir() || n == "README.md",
+            "fichier inattendu : assets/{n}"
+        );
+    }
+    // The flags: exactly those of Countries.json.
+    let countries = ximod_translator::data::CountriesData::load();
+    let cited: BTreeSet<String> = countries
+        .countries
+        .iter()
+        .filter(|c| !c.flag.is_empty())
+        .map(|c| c.flag.clone())
+        .collect();
+    let svg: BTreeSet<String> = names("assets/images/svg");
+    assert_eq!(svg, cited);
+    // The window icon is found from the working folder of the tests.
+    let icon = ximod_translator::icon::get_icon_path();
+    assert!(icon.is_some());
+}

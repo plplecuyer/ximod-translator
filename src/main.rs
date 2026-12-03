@@ -109,7 +109,6 @@ fn main() -> eframe::Result<()> {
             fade_duration: Duration::from_millis(500),
             screen_width: screen.width,
             screen_height: screen.height,
-            progress: None,
         };
         match splash::show_splash(splash_config) {
             Ok(()) => tracing::info!("splash done"),

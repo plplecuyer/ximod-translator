@@ -68,26 +68,6 @@ pub fn flags_dir() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_dir())
 }
 
-/// Locate a UI icon in `assets/images/icons/` (e.g. `"delete.png"`), trying the
-/// production layout (next to the executable, macOS bundle) then the dev one.
-pub fn image_icon(filename: &str) -> Option<PathBuf> {
-    let rel = PathBuf::from("assets")
-        .join("images")
-        .join("icons")
-        .join(filename);
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        candidates.push(dir.join(&rel));
-        if let Some(up) = dir.parent() {
-            candidates.push(up.join("Resources").join(&rel));
-        }
-    }
-    candidates.push(rel);
-    candidates.into_iter().find(|p| p.is_file())
-}
-
 /// Generic JSON loader: never panics, returns `T::default()` on any error.
 fn load_json<T>(filename: &str) -> T
 where

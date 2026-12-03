@@ -223,11 +223,47 @@ impl XimodApp {
             },
             tags,
         };
-        let o = browser::opening(site, line, &cx);
+        // A text longer than the page: Ctrl+G again on the same text gives
+        // the next part.
+        let next = match &self.browser_parts {
+            Some((text, k)) if text == line => *k,
+            _ => 0,
+        };
+        let o = browser::opening_part(site, line, &cx, next);
+        // Each part opens the page with its text (or empty when its
+        // address is too long, the part then pasted).
         crate::fonts::open_url(&o.url);
+        self.browser_parts = match o.part {
+            Some((p, n)) if p < n => Some((line.to_string(), p)),
+            _ => None,
+        };
         let name = self.i18n.t(site.i18n_key());
-        self.status = if o.too_long {
+        self.status = if let Some((p, n)) = o.part {
+            let key = crate::shortcuts::get(crate::shortcuts::Cmd::OnlineLine)
+                .map(|sc| crate::shortcuts::to_text(&sc))
+                .unwrap_or_default();
+            let max = crate::ui::export_dialog::fmt_count(
+                &self.i18n,
+                site.page_limit().unwrap_or_default(),
+            );
+            let (part, parts) = (p.to_string(), n.to_string());
+            let args = [
+                ("site", name.as_str()),
+                ("part", part.as_str()),
+                ("parts", parts.as_str()),
+                ("max", max.as_str()),
+                ("key", key.as_str()),
+            ];
+            if p < n {
+                self.i18n.t_args("browser-part", &args)
+            } else {
+                self.i18n.t_args("browser-part-last", &args)
+            }
+        } else if o.too_long {
             self.i18n.t_arg("browser-too-long", "site", &name)
+        } else if o.clipboard.is_some() && !site.is_assistant() {
+            // A long line in the address of a translation site.
+            self.i18n.t_arg("browser-opened-copied", "site", &name)
         } else if o.clipboard.is_some() {
             self.i18n.t_arg("browser-assistant-opened", "site", &name)
         } else {

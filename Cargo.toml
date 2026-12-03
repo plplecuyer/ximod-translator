@@ -1,6 +1,6 @@
 [package]
 name = "ximod-translator"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 rust-version = "1.97"
 authors = ["XIMOD Team"]
@@ -29,7 +29,7 @@ bsa-explorer = { path = "bsa-explorer" }
 swf-explorer = { path = "swf-explorer" }
 
 # GUI framework (glow backend: most stable on Windows)
-eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+eframe = { version = "0.37", default-features = false, features = ["clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
 # The monochrome emoji fonts of egui (✔ ✖ ▾ 📖…): no longer part of
 # default_fonts since egui 0.37 (recette du lot 2).
 egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }

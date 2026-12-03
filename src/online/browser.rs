@@ -10,8 +10,10 @@
 
 use crate::tags::{self, TagSet};
 
-/// Beyond this length an address is too long for some browsers: the text
-/// goes to the clipboard and the site opens empty (R-T03).
+/// Beyond this length an address may be too long for an assistant's site:
+/// the text goes to the clipboard and the site opens empty (R-T03); for a
+/// translation site, the address still carries the text up to
+/// [`Site::url_limit`], the clipboard holding it too.
 pub const MAX_URL: usize = 2000;
 
 /// The sites Ctrl+G can open (`[Online] BrowserSite`).
@@ -62,6 +64,29 @@ impl Site {
             Site::Chatgpt => "browser-site-chatgpt",
             Site::Claude => "browser-site-claude",
             Site::Perplexity => "browser-site-perplexity",
+        }
+    }
+
+    /// The longest text the site's free page translates at once, beyond
+    /// which the text goes in parts cut at a line break or a sentence:
+    /// Google Traduction 5 000 characters (it cuts a longer text itself, in
+    /// the middle of a word: « kilome|ter », commanditaire, 2 décembre
+    /// 2026), DeepL 1 500. None for an assistant.
+    pub fn page_limit(self) -> Option<usize> {
+        match self {
+            Site::Google => Some(5000),
+            Site::Deepl => Some(1500),
+            _ => None,
+        }
+    }
+
+    /// The longest address that carries the text: a translation site
+    /// takes a long address (Google Traduction writes the text in its own
+    /// address); beyond, the page opens empty and the text is pasted.
+    pub fn url_limit(self) -> usize {
+        match self {
+            Site::Google | Site::Deepl => 12_000,
+            _ => MAX_URL,
         }
     }
 
@@ -145,21 +170,59 @@ pub struct Opening {
     pub url: String,
     pub clipboard: Option<String>,
     pub too_long: bool,
+    /// A text longer than the site translates at once: this part (from 1)
+    /// and the number of parts, the clipboard holding this part only.
+    pub part: Option<(usize, usize)>,
 }
 
 /// The opening of `line` on `site` (R-T03).
 pub fn opening(site: Site, line: &str, cx: &Context) -> Opening {
+    opening_part(site, line, cx, 0)
+}
+
+/// [`opening`] for the part `part` (from 0) of a text longer than the site
+/// translates at once; `part` is ignored for a shorter text.
+pub fn opening_part(site: Site, line: &str, cx: &Context, part: usize) -> Opening {
     let text = if site.is_assistant() {
         instruction(line, cx)
     } else {
         line.to_string()
     };
+    if let Some(max) = site.page_limit()
+        && text.chars().count() > max
+    {
+        let ps = parts(&text, max);
+        let k = part.min(ps.len() - 1);
+        // The part in the address when it fits, and in the clipboard.
+        let url = site.url_with(&ps[k], &cx.src, &cx.dst);
+        let fits = url.len() <= site.url_limit();
+        return Opening {
+            url: if fits {
+                url
+            } else {
+                site.home(&cx.src, &cx.dst)
+            },
+            clipboard: Some(ps[k].clone()),
+            too_long: !fits,
+            part: Some((k + 1, ps.len())),
+        };
+    }
     let url = site.url_with(&text, &cx.src, &cx.dst);
-    if url.len() > MAX_URL {
+    if url.len() > site.url_limit() {
         return Opening {
             url: site.home(&cx.src, &cx.dst),
             clipboard: Some(text),
             too_long: true,
+            part: None,
+        };
+    }
+    if url.len() > MAX_URL {
+        // A long address: the text also in the clipboard, in case.
+        return Opening {
+            url,
+            clipboard: Some(text),
+            too_long: false,
+            part: None,
         };
     }
     Opening {
@@ -167,7 +230,55 @@ pub fn opening(site: Site, line: &str, cx: &Context) -> Opening {
         // An assistant's address may be refused: the text stays at hand.
         clipboard: site.is_assistant().then_some(text),
         too_long: false,
+        part: None,
     }
+}
+
+/// `text` in parts of at most `max` characters, cut after the last line
+/// break before the limit, else after the end of a sentence, else after a
+/// space, else at the limit; never inside a tag `<…>`. Put end to end, the
+/// parts give the text back.
+pub fn parts(text: &str, max: usize) -> Vec<String> {
+    let max = max.max(1);
+    let mut out = Vec::new();
+    let mut rest = text;
+    while rest.chars().count() > max {
+        // Byte offset of the character `max` (the end of the window).
+        let window_end = rest.char_indices().nth(max).map_or(rest.len(), |(i, _)| i);
+        let window = &rest[..window_end];
+        // The tags open at the end of the window are not cut.
+        let safe = |i: usize| -> bool {
+            let before = &window[..i];
+            before.rfind('<').is_none_or(|o| before[o..].contains('>'))
+        };
+        let pick = |pat: &dyn Fn(char, Option<char>) -> bool| -> Option<usize> {
+            let cs: Vec<(usize, char)> = window.char_indices().collect();
+            (0..cs.len()).rev().find_map(|k| {
+                let (i, c) = cs[k];
+                let next = cs.get(k + 1).map(|x| x.1);
+                let cut = i + c.len_utf8();
+                (cut > 0 && cut < window.len() + 1 && pat(c, next) && safe(cut)).then_some(cut)
+            })
+        };
+        let cut = pick(&|c, _| c == '\n')
+            .filter(|&i| i > window.len() / 3)
+            .or_else(|| {
+                pick(&|c, n| {
+                    matches!(c, '.' | '!' | '?' | '。' | '！' | '？')
+                        && n.is_none_or(char::is_whitespace)
+                })
+                .filter(|&i| i > window.len() / 3)
+            })
+            .or_else(|| pick(&|c, _| c == ' ').filter(|&i| i > window.len() / 3))
+            .unwrap_or(window_end);
+        let cut = if cut == 0 { window_end } else { cut };
+        out.push(rest[..cut].to_string());
+        rest = &rest[cut..];
+    }
+    if !rest.is_empty() || out.is_empty() {
+        out.push(rest.to_string());
+    }
+    out
 }
 
 /// The instruction an assistant receives, followed by the line: the rules
@@ -279,13 +390,98 @@ mod tests {
 
     #[test]
     fn a_long_line_goes_through_the_clipboard() {
-        let line = "a".repeat(2500);
+        // Too long for an assistant's address, short enough for every page.
+        let line = "a b ".repeat(300);
         for site in Site::ALL {
             let o = opening(site, &line, &cx());
-            assert!(o.too_long, "{site:?}");
-            assert!(o.url.len() < 100, "{}", o.url);
-            assert!(o.clipboard.as_deref().unwrap().ends_with(&line));
+            assert!(o.clipboard.as_deref().unwrap().ends_with(&line), "{site:?}");
+            if site.is_assistant() {
+                assert!(o.too_long, "{site:?}");
+                assert!(o.url.len() < 100, "{}", o.url);
+            } else {
+                // A translation site still receives it in its address.
+                assert!(!o.too_long, "{site:?}");
+                assert!(o.url.contains(&encode(&line)), "{site:?}");
+            }
         }
+        // Beyond the address of a translation site (4 000 ideographs, nine
+        // bytes each once encoded): the page opens empty.
+        let zh = "龙".repeat(4000);
+        let o = opening(Site::Google, &zh, &cx());
+        assert!(o.too_long && o.url.len() < 100);
+        assert_eq!(o.clipboard.as_deref(), Some(zh.as_str()));
+    }
+
+    #[test]
+    fn a_text_longer_than_the_page_goes_in_parts() {
+        // A book of 9 245 characters (RFM.esm, recette du 30 novembre 2026).
+        let para = "The Order of the Knights is hereby established. <Alias=Player> shall venture forth to slay highwaymen.\n";
+        let book: String = para.repeat(90);
+        assert!(book.chars().count() > 9000);
+        // Google Traduction: two parts, cut at a line break, each in the
+        // address and in the clipboard.
+        let g = opening(Site::Google, &book, &cx());
+        assert_eq!(g.part, Some((1, 2)));
+        assert!(!g.too_long);
+        let mut glued = String::new();
+        for k in 0..2 {
+            let p = opening_part(Site::Google, &book, &cx(), k);
+            let text = p.clipboard.unwrap();
+            assert!(text.chars().count() <= 5000);
+            assert!(k == 1 || text.ends_with('\n'));
+            assert!(p.url.contains(&encode(&text)), "{k}");
+            glued.push_str(&text);
+        }
+        assert_eq!(glued, book);
+        // DeepL: parts of 1 500 characters at most.
+        let o = opening(Site::Deepl, &book, &cx());
+        let (first, n) = o.part.unwrap();
+        assert_eq!(first, 1);
+        assert!(n >= 7, "{n}");
+        assert!(o.url.starts_with("https://www.deepl.com/translator#en/fr/"));
+        let mut glued = String::new();
+        for k in 0..n {
+            let p = opening_part(Site::Deepl, &book, &cx(), k);
+            assert_eq!(p.part, Some((k + 1, n)));
+            let text = p.clipboard.unwrap();
+            assert!(text.chars().count() <= 1500);
+            // Cut at a line break.
+            assert!(k + 1 == n || text.ends_with('\n'), "{k}");
+            glued.push_str(&text);
+        }
+        assert_eq!(glued, book);
+        // An assistant takes it whole.
+        assert_eq!(opening(Site::Claude, &book, &cx()).part, None);
+        // A part beyond the last: the last.
+        assert_eq!(
+            opening_part(Site::Deepl, &book, &cx(), 99).part,
+            Some((n, n))
+        );
+        // A short text: one opening, no parts.
+        assert_eq!(opening(Site::Deepl, "Iron Sword", &cx()).part, None);
+    }
+
+    #[test]
+    fn the_parts_give_the_text_back() {
+        let s = "One. Two words here! <Alias=Some Long Name> three four five six.";
+        for max in [1, 3, 7, 10, 16, 25, 200] {
+            let ps = parts(s, max);
+            assert_eq!(ps.concat(), s, "{max}");
+            assert!(ps.iter().all(|p| p.chars().count() <= max), "{max} {ps:?}");
+        }
+        // A tag is not cut when a space before it allows.
+        let ps = parts(s, 30);
+        assert!(
+            ps.iter()
+                .all(|p| p.matches('<').count() == p.matches('>').count()),
+            "{ps:?}"
+        );
+        // Sentences first when there is no line break.
+        assert_eq!(parts("Aaa bbb. Ccc ddd eee.", 12)[0], "Aaa bbb.");
+        // Characters beyond ASCII.
+        let fr = "Épée à deux mains — forgée à Blancherive. ".repeat(10);
+        assert_eq!(parts(&fr, 50).concat(), fr);
+        assert_eq!(parts("", 10), vec![String::new()]);
     }
 
     #[test]

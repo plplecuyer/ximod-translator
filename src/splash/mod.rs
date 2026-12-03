@@ -2,157 +2,11 @@
 //!
 //! Platform-specific implementations for Windows and Linux (X11): a truly
 //! transparent borderless window that displays the splash image. On macOS the
-//! image is skipped and the startup work is simply waited for (see `show_splash`).
+//! image is skipped and its duration simply waited (see `show_splash`). The
+//! launch preparation goes on behind the main window (E-13), its progress in
+//! the status bar: the splash has no progress bar.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{Duration, Instant};
-
-/// Shared progress the splash reads while a background task (game detection +
-/// dictionary generation) runs. Lock-free so the splash render loop never
-/// blocks the worker.
-#[derive(Debug)]
-pub struct SplashState {
-    frac_bits: AtomicU32,
-    done: AtomicBool,
-}
-
-impl Default for SplashState {
-    fn default() -> Self {
-        Self {
-            frac_bits: AtomicU32::new(0),
-            done: AtomicBool::new(false),
-        }
-    }
-}
-
-impl SplashState {
-    pub fn new() -> Self {
-        Self::default()
-    }
-    /// Report progress in `[0, 1]` (worker thread).
-    pub fn set_fraction(&self, f: f32) {
-        self.frac_bits
-            .store(f.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
-    }
-    /// Current progress fraction (splash thread).
-    pub fn fraction(&self) -> f32 {
-        f32::from_bits(self.frac_bits.load(Ordering::Relaxed))
-    }
-    /// Signal the work is finished, so the splash can dismiss.
-    pub fn finish(&self) {
-        self.done.store(true, Ordering::Relaxed);
-    }
-    pub fn is_done(&self) -> bool {
-        self.done.load(Ordering::Relaxed)
-    }
-}
-
-/// Progress-bar geometry as fractions of the splash image. `BAR_Y_FRAC` places
-/// the bar's top just below the baked-in "Version 1.0" text — adjust it to match
-/// your `splash.png`.
-pub const BAR_Y_FRAC: f32 = 0.72;
-pub const BAR_W_FRAC: f32 = 0.60;
-
-/// Draw a progress bar (centered horizontally, at [`BAR_Y_FRAC`]) onto the
-/// already-scaled splash RGBA. Pure and platform-independent so it is unit
-/// tested; the backends just re-upload the result each frame.
-pub fn composite_progress(img: &mut image::RgbaImage, frac: f32) {
-    let (w, h) = (img.width() as i64, img.height() as i64);
-    if w < 8 || h < 8 {
-        return;
-    }
-    let bar_w = (w as f32 * BAR_W_FRAC).round() as i64;
-    let bar_h = ((h as f32 * 0.014).round() as i64).max(4);
-    let x0 = ((w - bar_w) / 2).max(0);
-    let y0 = (h as f32 * BAR_Y_FRAC).round() as i64;
-    let fill_w = (bar_w as f32 * frac.clamp(0.0, 1.0)).round() as i64;
-
-    let track = image::Rgba([40u8, 44, 52, 220]);
-    let border = image::Rgba([210u8, 214, 222, 235]);
-    let fill = image::Rgba([90u8, 170, 240, 255]);
-    let mut put = |x: i64, y: i64, c: image::Rgba<u8>| {
-        if x >= 0 && y >= 0 && x < w && y < h {
-            img.put_pixel(x as u32, y as u32, c);
-        }
-    };
-    for yy in 0..bar_h {
-        for xx in 0..bar_w {
-            put(x0 + xx, y0 + yy, if xx < fill_w { fill } else { track });
-        }
-    }
-    // 1px border around the track.
-    for xx in -1..=bar_w {
-        put(x0 + xx, y0 - 1, border);
-        put(x0 + xx, y0 + bar_h, border);
-    }
-    for yy in -1..=bar_h {
-        put(x0 - 1, y0 + yy, border);
-        put(x0 + bar_w, y0 + yy, border);
-    }
-}
-
-/// Inner fill geometry of the overlay PNGs (fractions of the 1024-wide design):
-/// the fill starts at x = 214 and spans 596 px.
-const FILL_LEFT_FRAC: f32 = 214.0 / 1024.0;
-const FILL_W_FRAC: f32 = 596.0 / 1024.0;
-
-/// Alpha-composite `src` over `dst` in place (straight, non-premultiplied).
-fn blend_over(dst: &mut image::Rgba<u8>, src: image::Rgba<u8>) {
-    let sa = src[3] as u32;
-    if sa == 0 {
-        return;
-    }
-    if sa == 255 {
-        *dst = src;
-        return;
-    }
-    let inv = 255 - sa;
-    for i in 0..3 {
-        dst[i] = ((src[i] as u32 * sa + dst[i] as u32 * inv) / 255) as u8;
-    }
-    dst[3] = (sa + dst[3] as u32 * inv / 255) as u8;
-}
-
-/// Overlay the user-supplied frame (`cadre`) and fill (`barre`, cropped to
-/// `fraction`) onto `frame`. The three images share the same (scaled) size, so
-/// the bar renders exactly as designed (rounded corners, exact colors).
-pub fn apply_overlay(
-    frame: &mut image::RgbaImage,
-    cadre: &image::RgbaImage,
-    barre: &image::RgbaImage,
-    fraction: f32,
-) {
-    let (w, h) = (frame.width(), frame.height());
-    if cadre.dimensions() != (w, h) || barre.dimensions() != (w, h) {
-        return;
-    }
-    let cutoff =
-        ((FILL_LEFT_FRAC + FILL_W_FRAC * fraction.clamp(0.0, 1.0)) * w as f32).round() as u32;
-    for y in 0..h {
-        for x in 0..w {
-            let mut px = *frame.get_pixel(x, y);
-            if x < cutoff {
-                blend_over(&mut px, *barre.get_pixel(x, y));
-            }
-            blend_over(&mut px, *cadre.get_pixel(x, y));
-            frame.put_pixel(x, y, px);
-        }
-    }
-}
-
-/// Load the optional bar overlays (`cadre.png`, `barre.png`) sitting next to the
-/// splash image. Both must decode for overlay mode to engage.
-fn load_overlays(splash: &std::path::Path) -> Option<(image::RgbaImage, image::RgbaImage)> {
-    let dir = splash.parent()?;
-    let cadre = image::open(dir.join("cadre.png")).ok()?.to_rgba8();
-    let barre = image::open(dir.join("barre.png")).ok()?.to_rgba8();
-    Some((cadre, barre))
-}
-
-/// Pre-scaled `(cadre, barre)` overlays passed to a backend, if available.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-type Overlay<'a> = Option<(&'a image::RgbaImage, &'a image::RgbaImage)>;
+use std::time::Duration;
 
 /// Splash screen configuration
 pub struct SplashConfig {
@@ -161,15 +15,7 @@ pub struct SplashConfig {
     pub fade_duration: Duration,
     pub screen_width: f32,
     pub screen_height: f32,
-    /// Live progress to display while background work runs. When set, the splash
-    /// stays until [`SplashState::finish`] is called (bounded by a hard cap) and
-    /// its bar tracks [`SplashState::fraction`]. `None` = fixed-duration splash.
-    pub progress: Option<Arc<SplashState>>,
 }
-
-/// Hard cap on how long the splash waits for the background work, so a hung task
-/// can never keep the app from starting.
-const PROGRESS_MAX_WAIT: Duration = Duration::from_secs(600);
 
 /// Show the native transparent splash screen
 /// Returns when the splash is complete
@@ -205,54 +51,21 @@ pub fn show_splash(config: SplashConfig) -> Result<(), String> {
         y
     );
 
-    // When progress is requested, load the bar overlays (cadre.png + barre.png)
-    // next to the splash image and pre-scale them to the splash size.
-    let overlays = if config.progress.is_some() {
-        load_overlays(&config.image_path).map(|(c, b)| {
-            let f = image::imageops::FilterType::Lanczos3;
-            (
-                image::imageops::resize(&c, splash_width, splash_height, f),
-                image::imageops::resize(&b, splash_width, splash_height, f),
-            )
-        })
-    } else {
-        None
-    };
-    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-    let overlay_ref = overlays.as_ref().map(|(c, b)| (c, b));
-
     // Call platform-specific implementation
     #[cfg(target_os = "windows")]
-    return windows::show_splash_window(
-        &rgba,
-        overlay_ref,
-        splash_width,
-        splash_height,
-        x,
-        y,
-        &config,
-    );
+    return windows::show_splash_window(&rgba, splash_width, splash_height, x, y, &config);
 
     #[cfg(target_os = "linux")]
-    return linux::show_splash_window(
-        &rgba,
-        overlay_ref,
-        splash_width,
-        splash_height,
-        x,
-        y,
-        &config,
-    );
+    return linux::show_splash_window(&rgba, splash_width, splash_height, x, y, &config);
 
     // macOS: no native splash. The Cocoa bindings this port relied on (the
     // `cocoa` crate) are deprecated and no longer build on current toolchains,
-    // and XIMOD Architect made the same choice. The background work (game
-    // detection, dictionaries) still runs and is still waited for; only the
-    // pre-launch image is skipped, the main window appears right afterwards.
+    // and XIMOD Architect made the same choice: only the pre-launch image is
+    // skipped, the main window appears after its duration.
     #[cfg(target_os = "macos")]
     {
-        let _ = (&rgba, overlay_ref, splash_width, splash_height, x, y);
-        tracing::info!("Native splash not available on macOS, waiting for the startup work");
+        let _ = (&rgba, splash_width, splash_height, x, y);
+        tracing::info!("Native splash not available on macOS");
         wait_out(&config);
         Ok(())
     }
@@ -265,19 +78,10 @@ pub fn show_splash(config: SplashConfig) -> Result<(), String> {
     }
 }
 
-/// Block for the splash's lifetime with no window: wait for the background work
-/// (bounded) when there is progress, else just the fixed duration.
+/// Block for the splash's duration with no window.
 #[allow(dead_code)]
 fn wait_out(config: &SplashConfig) {
-    match &config.progress {
-        Some(state) => {
-            let start = Instant::now();
-            while !state.is_done() && start.elapsed() < PROGRESS_MAX_WAIT {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        }
-        None => std::thread::sleep(config.display_duration),
-    }
+    std::thread::sleep(config.display_duration);
 }
 
 // ============================================================================
@@ -288,6 +92,7 @@ mod windows {
     use super::*;
     use std::mem;
     use std::ptr;
+    use std::time::Instant;
     use windows_sys::Win32::Foundation::*;
     use windows_sys::Win32::Graphics::Gdi::*;
     use windows_sys::Win32::System::LibraryLoader::*;
@@ -304,7 +109,6 @@ mod windows {
 
     pub fn show_splash_window(
         rgba: &image::RgbaImage,
-        overlay: Overlay,
         width: u32,
         height: u32,
         x: i32,
@@ -409,25 +213,6 @@ mod windows {
                 *pixel_data.add(offset + 3) = a as u8; // Alpha
             }
 
-            // Re-fill the DIB bits from an (optionally bar-composited) RGBA frame.
-            let refill_bits = |img: &image::RgbaImage| {
-                // `data` is the DIB section sized width*height*4 (BGRA, premul).
-                let data = bits as *mut u8;
-                for (i, pixel) in img.pixels().enumerate() {
-                    let (r, g, b, a) = (
-                        pixel[0] as u32,
-                        pixel[1] as u32,
-                        pixel[2] as u32,
-                        pixel[3] as u32,
-                    );
-                    let off = i * 4;
-                    *data.add(off) = ((b * a) / 255) as u8;
-                    *data.add(off + 1) = ((g * a) / 255) as u8;
-                    *data.add(off + 2) = ((r * a) / 255) as u8;
-                    *data.add(off + 3) = a as u8;
-                }
-            };
-
             // Update layered window with full opacity initially
             update_layered_window(hwnd, hdc_screen, hdc_mem, x, y, width, height, 255);
 
@@ -444,32 +229,10 @@ mod windows {
                 }
             };
 
-            // ---- Display phase: fixed duration, or until the work is done ----
+            // ---- Display phase: the fixed duration ----
             let start_time = Instant::now();
-            loop {
+            while start_time.elapsed() < config.display_duration {
                 pump();
-                let elapsed = start_time.elapsed();
-                let displaying = match &config.progress {
-                    Some(s) => {
-                        !((s.is_done() && elapsed >= config.display_duration)
-                            || elapsed >= PROGRESS_MAX_WAIT)
-                    }
-                    None => elapsed < config.display_duration,
-                };
-                if !displaying {
-                    break;
-                }
-                if let Some(s) = &config.progress {
-                    let mut frame = scaled.clone();
-                    match overlay {
-                        Some((cadre, barre)) => {
-                            apply_overlay(&mut frame, cadre, barre, s.fraction())
-                        }
-                        None => composite_progress(&mut frame, s.fraction()),
-                    }
-                    refill_bits(&frame);
-                    update_layered_window(hwnd, hdc_screen, hdc_mem, x, y, width, height, 255);
-                }
                 std::thread::sleep(Duration::from_millis(33));
             }
 
@@ -554,11 +317,11 @@ mod linux {
     use std::mem;
     use std::os::raw::*;
     use std::ptr;
+    use std::time::Instant;
     use x11::xlib::*;
 
     pub fn show_splash_window(
         rgba: &image::RgbaImage,
-        overlay: Overlay,
         width: u32,
         height: u32,
         x: i32,
@@ -679,41 +442,10 @@ mod linux {
                 }
             };
 
-            // ---- Display phase: fixed duration, or until the work is done ----
+            // ---- Display phase: the fixed duration ----
             let start_time = Instant::now();
-            loop {
+            while start_time.elapsed() < config.display_duration {
                 pump();
-                let elapsed = start_time.elapsed();
-                let displaying = match &config.progress {
-                    Some(s) => {
-                        !((s.is_done() && elapsed >= config.display_duration)
-                            || elapsed >= PROGRESS_MAX_WAIT)
-                    }
-                    None => elapsed < config.display_duration,
-                };
-                if !displaying {
-                    break;
-                }
-                if let Some(s) = &config.progress {
-                    let mut frame = scaled.clone();
-                    match overlay {
-                        Some((cadre, barre)) => {
-                            apply_overlay(&mut frame, cadre, barre, s.fraction())
-                        }
-                        None => composite_progress(&mut frame, s.fraction()),
-                    }
-                    for (i, pixel) in frame.pixels().enumerate() {
-                        let (r, g, b, a) = (
-                            pixel[0] as u32,
-                            pixel[1] as u32,
-                            pixel[2] as u32,
-                            pixel[3] as u32,
-                        );
-                        pixel_data[i] = (a << 24) | (r << 16) | (g << 8) | b;
-                    }
-                    XPutImage(display, window, gc, ximage, 0, 0, 0, 0, width, height);
-                    XFlush(display);
-                }
                 std::thread::sleep(Duration::from_millis(33));
             }
 
@@ -748,47 +480,5 @@ mod linux {
 
             Ok(())
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn composite_progress_draws_fill_and_track() {
-        let mut img = image::RgbaImage::from_pixel(200, 100, image::Rgba([0, 0, 0, 0]));
-        composite_progress(&mut img, 0.5);
-        // Geometry: bar_w=120, x0=40, fill_w=60, y0=72, bar_h=4.
-        let filled = img.get_pixel(50, 73); // inside the filled part
-        let track = img.get_pixel(110, 73); // inside the empty (track) part
-        assert_eq!(filled.0, [90, 170, 240, 255]);
-        assert_eq!(track.0, [40, 44, 52, 220]);
-        // A pixel well outside the bar stays transparent.
-        assert_eq!(img.get_pixel(5, 5).0, [0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn apply_overlay_crops_bar_to_fraction() {
-        let mut frame = image::RgbaImage::from_pixel(100, 100, image::Rgba([0, 0, 0, 0]));
-        let barre = image::RgbaImage::from_pixel(100, 100, image::Rgba([0, 180, 200, 255]));
-        let mut cadre = image::RgbaImage::from_pixel(100, 100, image::Rgba([0, 0, 0, 0]));
-        cadre.put_pixel(10, 10, image::Rgba([255, 255, 255, 255]));
-        apply_overlay(&mut frame, &cadre, &barre, 0.5);
-        // cutoff ≈ 50: left of it shows the bar, right stays transparent.
-        assert_eq!(frame.get_pixel(5, 5).0, [0, 180, 200, 255]);
-        assert_eq!(frame.get_pixel(60, 5).0, [0, 0, 0, 0]);
-        // The frame pixel is drawn on top.
-        assert_eq!(frame.get_pixel(10, 10).0, [255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn splash_state_roundtrips() {
-        let s = SplashState::new();
-        assert!(!s.is_done());
-        s.set_fraction(0.42);
-        assert!((s.fraction() - 0.42).abs() < 1e-6);
-        s.finish();
-        assert!(s.is_done());
     }
 }

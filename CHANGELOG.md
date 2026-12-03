@@ -6,6 +6,58 @@ version étiquetée devient le corps de la page de version (S-02).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-03
+
+Version corrective de la 0.5.0, issue du chemin de base rejoué sur
+configuration vierge le 30 novembre 2026 : le copier-coller avec les autres
+programmes est rétabli, le texte de la Source se sélectionne et se copie
+dans la grille, et Ctrl+G envoie un texte long — un livre — à Google
+Traduction ou à DeepL en parties propres, chacune ouverte dans la page.
+
+### Corrigé
+- Icône de la fenêtre sous Linux et macOS : elle était cherchée à côté de
+  l'exécutable, où les paquets ne la mettent pas ; elle est désormais lue
+  dans `assets/icons/ximod-translator_256x256.png`.
+- Copier-coller avec les autres programmes impossible depuis egui 0.37
+  (D-103, 0.5.0) : eframe ne compile plus le presse-papiers ni l'ouverture
+  des liens sans ses fonctionnalités `clipboard` et `links`, que le projet
+  ne demandait pas. Ctrl+C dans une cellule ou la fenêtre d'édition ne
+  remplissait pas le presse-papiers du système, Ctrl+V n'y lisait rien (le
+  texte copié depuis Google Traduction ne se collait pas), et Ctrl+G ne
+  mettait pas un texte long dans le presse-papiers (chemin de base du 30
+  novembre 2026). Les deux fonctionnalités sont demandées.
+- Grille : le texte de la Source se sélectionne à la souris et se copie
+  (Ctrl+C), sans pouvoir être modifié ; un clic sans glisser sélectionne
+  toujours la ligne, le clic droit ouvre toujours son menu. Manuel § 8.2.
+
+### Modifié
+- Nouvel écran d'accueil (`assets/images/splash.png`, version 0.5.1).
+- Fichiers qui ne servaient plus, retirés : la barre de progression de
+  l'écran d'accueil (`barre.png`, `cadre.png` et son code : la
+  préparation du lancement se suit dans la barre d'état depuis E-13), le
+  dossier vide `assets/images/icons` et sa recherche à chaque image
+  (les boutons ✕ sont l'icône Phosphor), `assets/icons/app_icon.png`
+  (copie de la taille 256), les tailles d'icône 16 à 128 et 512 px et
+  `assets/ximod-tools.ico` / `.png`, que rien ne lisait. Test
+  `the_shipped_images_are_used` (images, icônes et drapeaux livrés =
+  ceux qui servent).
+- Ctrl+G sans service, texte long : jusqu'ici, au-delà de 2 000
+  caractères d'adresse, la page s'ouvrait vide (cadre à traduire vide).
+  Google Traduction et DeepL reçoivent désormais le texte dans l'adresse
+  jusqu'à 12 000 octets, le texte étant aussi dans le presse-papiers. Un
+  texte plus long que ce que la page traduit à la fois — 5 000 caractères
+  pour Google Traduction, qui coupe lui-même un texte plus long au milieu
+  d'un mot (« kilome|ter », essai du commanditaire du 2 décembre 2026 sur
+  un livre de RFM.esm de 9 185 caractères), 1 500 pour DeepL gratuit —
+  part en parties coupées après un saut de ligne, sinon après une phrase ou
+  un espace, jamais dans une balise : chaque Ctrl+G sur la même ligne
+  ouvre la page avec la partie suivante (« partie 1 / 2 »), aussi copiée
+  dans le presse-papiers. Messages `browser-part`, `browser-part-last` et
+  `browser-opened-copied` dans les 33 langues. Manuel § 8.10.
+- Fichier de langue arabe entièrement relu par le commanditaire (30
+  novembre 2026) : son en-tête le dit. L'interface en arabe reste retirée
+  jusqu'à l'ordre bidirectionnel des libellés (lot 3).
+
 ## [0.5.0] - 2026-11-24
 
 Fin du lot 2 de l'étape 3, « Langues, préférences, correcteur » : egui 0.37

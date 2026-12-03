@@ -1305,6 +1305,9 @@ pub struct XimodApp {
     /// A text for the clipboard, put there at the next frame (Ctrl+G
     /// without a service, R-T03).
     copy_out: Option<String>,
+    /// Ctrl+G on a text longer than the site's page: the text and the next
+    /// part to copy.
+    browser_parts: Option<(String, usize)>,
     /// `XIMOD_KEY_LOG`: the key events go to the log (diagnostic).
     key_log: bool,
     /// Paramètres › Avancé › Casse de titre (A-13): language, words left
@@ -1920,6 +1923,7 @@ impl XimodApp {
             release: Default::default(),
             temp_check_updates: true,
             copy_out: None,
+            browser_parts: None,
             key_log: crate::ui::keys::key_log_enabled(),
             temp_title_case: Default::default(),
             propagate_dlg: None,
@@ -2859,20 +2863,9 @@ impl XimodApp {
         [(mx + OFFSET).max(0.0), (my + OFFSET).max(0.0)]
     }
 
-    /// An icon button from `assets/images/icons/<file>`, falling back to a text
-    /// glyph if the image is missing. Returns the click response.
-    fn icon_button(ui: &mut egui::Ui, file: &str, fallback: &str, size: f32) -> egui::Response {
-        if let Some(path) = crate::data::image_icon(file) {
-            ui.add_sized(
-                egui::vec2(size, size),
-                egui::Button::image(
-                    egui::Image::from_uri(crate::ui::file_uri(&path))
-                        .fit_to_exact_size(egui::vec2(size - 4.0, size - 4.0)),
-                ),
-            )
-        } else {
-            ui.button(fallback)
-        }
+    /// A small button showing an icon of the Phosphor font.
+    fn icon_button(ui: &mut egui::Ui, icon: &str) -> egui::Response {
+        ui.button(icon)
     }
 
     fn active_doc(&self) -> Option<&Doc> {
@@ -6264,7 +6257,7 @@ impl XimodApp {
                     }
                     // The red cross clears the field (F-06, as in Architect).
                     if !self.filter.is_empty()
-                        && Self::icon_button(ui, "delete.png", crate::icons::X, 16.0)
+                        && Self::icon_button(ui, crate::icons::X)
                             .on_hover_text(&filter_clear_tip)
                             .clicked()
                     {
@@ -7251,7 +7244,7 @@ impl XimodApp {
                         if toggled {
                             restack = Some(i);
                         }
-                        if Self::icon_button(ui, "delete.png", crate::icons::X, 18.0).clicked() {
+                        if Self::icon_button(ui, crate::icons::X).clicked() {
                             to_close = Some(i);
                         }
                         ui.separator();
@@ -16011,7 +16004,7 @@ impl XimodApp {
         for (idx, path) in self.config.recent_files.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(format!("{}.", idx + 1));
-                if Self::icon_button(ui, "delete.png", crate::icons::X, 18.0).clicked() {
+                if Self::icon_button(ui, crate::icons::X).clicked() {
                     remove = Some(idx);
                 }
                 // Truncated: the full path shows on hover by itself.
@@ -16610,7 +16603,7 @@ impl XimodApp {
                 self.flag_filter_focus = false;
                 resp.request_focus();
             }
-            if Self::icon_button(ui, "delete.png", crate::icons::X, 20.0).clicked() {
+            if Self::icon_button(ui, crate::icons::X).clicked() {
                 self.flag_filter.clear();
             }
         });
