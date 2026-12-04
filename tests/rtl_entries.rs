@@ -66,13 +66,21 @@ fn no_message_enters_egui_without_its_visual_order() {
 #[test]
 fn the_migration_tool_has_nothing_left() {
     // The same, by the tool, when Python is there (the developer's machine
-    // and Linux CI): every entry of its list is converted.
+    // and the CI): every entry of its list is converted.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files: Vec<String> = std::fs::read_dir(root.join("src/ui"))
         .unwrap()
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "rs"))
+        // The exceptions are not given to the tool (whatever the separator
+        // of the paths: Windows writes `src/ui\bidi.rs`).
+        .filter(|p| {
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            !EXCEPTIONS
+                .iter()
+                .any(|(f, _)| f.rsplit('/').next() == Some(name.as_ref()))
+        })
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
     files.sort();

@@ -6,6 +6,13 @@ version étiquetée devient le corps de la page de version (S-02).
 
 ## [Unreleased]
 
+### Corrigé
+- Intégration continue sous Windows : le test
+  `the_migration_tool_has_nothing_left` échouait, `tools/rtl_migrate.py`
+  ne reconnaissant pas `src/ui\bidi.rs` (séparateur Windows) comme une
+  exception ; l'outil accepte les deux séparateurs et le test ne lui donne
+  plus les exceptions. Aucun changement de l'application.
+
 ## [0.6.0] - 2026-12-04
 
 Fin du lot 3 de l'étape 3 : à côté de la traduction partagée, la colonne

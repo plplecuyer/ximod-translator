@@ -262,7 +262,9 @@ def main():
     files = [f for f in sys.argv[1:] if not f.startswith("--")]
     total = 0
     for f in files:
-        if f.endswith(("/bidi.rs", "/rtl.rs")):
+        # The two modules that lay the texts out themselves (any separator:
+        # the test gives Windows paths there).
+        if re.split(r"[\\/]", f)[-1] in ("bidi.rs", "rtl.rs"):
             continue
         src = open(f, encoding="utf-8").read()
         edits = plan(src)
