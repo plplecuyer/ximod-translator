@@ -49,7 +49,7 @@ fn identity_written_and_compared() {
     basedb::write_ximdb_ident(rows(), Vec::new(), "fra", &dict, 0, Some(&id)).unwrap();
     // The header is at the start of the file, the rows still read.
     let text = std::fs::read_to_string(&dict).unwrap();
-    assert!(text.starts_with("{\"v\":4,\"lang\":\"fra\",\"plugin\":\"MonMod.esp\""));
+    assert!(text.starts_with("{\"v\":5,\"lang\":\"fra\",\"plugin\":\"MonMod.esp\""));
     let back = basedb::peek_ident(&dict).unwrap();
     assert_eq!(back, id);
     assert_eq!(basedb::read_rows_and_old(&dict).unwrap().1.len(), 1);

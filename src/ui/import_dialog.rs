@@ -7,6 +7,7 @@
 //! will show them. Ouvrir… comes here for a file no precise name pattern
 //! takes.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -414,7 +415,7 @@ impl XimodApp {
         let mut chosen = dlg.chosen.clone();
         let (mut do_import, mut do_save, mut do_cancel, mut do_edit, mut do_new) =
             (false, false, false, false, false);
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .id(egui::Id::unique("ximod-import-dialog"))
             .collapsible(false)
             .resizable(true)
@@ -424,44 +425,47 @@ impl XimodApp {
             .show(ctx, |ui| {
                 ui.set_min_width(860.0);
                 if dlg.unknown {
-                    ui.label(egui::RichText::new(&l_unknown).weak());
+                    ui.label(egui::RichText::new(rtl::v(ui, &l_unknown)).weak());
                 }
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(&l_format).strong());
+                    ui.label(egui::RichText::new(rtl::v(ui, &l_format)).strong());
                     let shown = rows
                         .iter()
                         .find(|(id, _)| *id == chosen)
                         .map(|r| r.1.clone())
                         .unwrap_or_default();
                     egui::ComboBox::from_id_salt("ximod-import-format")
-                        .selected_text(shown)
+                        .selected_text(rtl::t(shown))
                         .width(380.0)
                         .show_field(ui, |ui| {
                             for (id, label) in &rows {
-                                ui.selectable_value(&mut chosen, id.clone(), label);
+                                ui.selectable_value(&mut chosen, id.clone(), rtl::t(label));
                             }
                         });
-                    if ui.button(&l_edit).clicked() {
+                    if ui.button(rtl::t(&l_edit)).clicked() {
                         do_edit = true;
                     }
-                    if ui.button(&l_new).clicked() {
+                    if ui.button(rtl::t(&l_new)).clicked() {
                         do_new = true;
                     }
                 });
-                ui.label(egui::RichText::new(&file_line).weak().small());
+                ui.label(egui::RichText::new(rtl::v(ui, &file_line)).weak().small());
                 ui.add_space(4.0);
                 ui.columns(2, |cols| {
                     egui::Frame::group(cols[0].style()).show(&mut cols[0], |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(egui::RichText::new(&l_fields).strong());
+                        ui.label(egui::RichText::new(rtl::v(ui, &l_fields)).strong());
                         egui::Grid::new("ximod-import-fields")
                             .num_columns(2)
                             .spacing([10.0, 3.0])
                             .show(ui, |ui| {
                                 for (k, v) in &fields {
-                                    ui.label(k);
+                                    ui.label(rtl::v(ui, k));
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(v).monospace()).wrap(),
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, v)).monospace(),
+                                        )
+                                        .wrap(),
                                     );
                                     ui.end_row();
                                 }
@@ -469,21 +473,24 @@ impl XimodApp {
                     });
                     egui::Frame::group(cols[1].style()).show(&mut cols[1], |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(egui::RichText::new(&l_summary).strong());
+                        ui.label(egui::RichText::new(rtl::v(ui, &l_summary)).strong());
                         for (s, c) in &summary {
-                            let r = egui::RichText::new(s);
+                            let r = egui::RichText::new(rtl::t(s));
                             ui.add(
-                                egui::Label::new(match c {
-                                    Some(c) => r.color(*c),
-                                    None => r,
-                                })
+                                egui::Label::new(rtl::v(
+                                    ui,
+                                    match c {
+                                        Some(c) => r.color(*c),
+                                        None => r,
+                                    },
+                                ))
                                 .wrap(),
                             );
                         }
                     });
                 });
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(&l_preview).strong());
+                ui.label(egui::RichText::new(rtl::v(ui, &l_preview)).strong());
                 egui::ScrollArea::both()
                     .max_height(300.0)
                     .auto_shrink([false, true])
@@ -494,16 +501,18 @@ impl XimodApp {
                             .spacing([12.0, 2.0])
                             .show(ui, |ui| {
                                 for h in &heads {
-                                    ui.label(egui::RichText::new(h).strong());
+                                    ui.label(egui::RichText::new(rtl::v(ui, h)).strong());
                                 }
                                 ui.end_row();
                                 if let Some(Ok(p)) = &preview {
                                     for r in &p.rows {
-                                        ui.label(&r[0]);
-                                        ui.label(&r[1]);
-                                        ui.label(egui::RichText::new(&r[2]).monospace());
-                                        ui.label(&r[3]);
-                                        ui.label(&r[4]);
+                                        ui.label(rtl::v(ui, &r[0]));
+                                        ui.label(rtl::v(ui, &r[1]));
+                                        ui.label(
+                                            egui::RichText::new(rtl::v(ui, &r[2])).monospace(),
+                                        );
+                                        ui.label(rtl::v(ui, &r[3]));
+                                        ui.label(rtl::v(ui, &r[4]));
                                         ui.end_row();
                                     }
                                 }
@@ -512,17 +521,17 @@ impl XimodApp {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(&l_cancel).clicked() {
+                        if ui.button(rtl::t(&l_cancel)).clicked() {
                             do_cancel = true;
                         }
                         if ui
-                            .add_enabled(unsaved, egui::Button::new(&l_save))
+                            .add_enabled(unsaved, egui::Button::new(rtl::t(&l_save)))
                             .clicked()
                         {
                             do_save = true;
                         }
                         if ui
-                            .add_enabled(lines_ok, egui::Button::new(&l_import))
+                            .add_enabled(lines_ok, egui::Button::new(rtl::t(&l_import)))
                             .clicked()
                         {
                             do_import = true;

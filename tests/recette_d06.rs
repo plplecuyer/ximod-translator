@@ -94,6 +94,9 @@ fn mod_dict_in(mods: &Path, en: &Path, of: &dyn Fn(&TmEntry) -> Option<String>) 
         ident: Some(&ident),
         backup_copies: 0,
         old_months: 0,
+        variants: Vec::new(),
+        common: String::new(),
+        tags: Vec::new(),
     })
     .unwrap()
 }

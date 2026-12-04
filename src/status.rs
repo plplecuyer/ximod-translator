@@ -179,7 +179,7 @@ pub fn set(e: &mut TmEntry, status: Status) {
 }
 
 /// The status of a line whose translation was just typed by hand
-/// (decision D-94, manual § 9): a line that had no translation becomes
+/// (decision D-94, manual § 10): a line that had no translation becomes
 /// Validé — the typed text is the translator's own; an automatic
 /// translation (Traduit par similarité, En attente) retouched becomes
 /// Proposition modifiée; Validé, Personnalisé and Proposition modifiée

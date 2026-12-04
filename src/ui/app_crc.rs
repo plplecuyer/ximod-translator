@@ -2,6 +2,7 @@
 //! checked at opening against the header of its mod's dictionary — another
 //! version asks what to do, a renamed plugin finds its dictionary back.
 
+use crate::ui::rtl;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -232,6 +233,7 @@ impl XimodApp {
                     return false;
                 }
                 self.active = idx;
+                self.header_on_target(idx);
                 self.restack_doc(idx);
                 if let Some(n) = note {
                     self.status = self.i18n.dash(&self.status, &n);
@@ -263,7 +265,7 @@ impl XimodApp {
             RenameNo,
         }
         let mut pick: Option<Pick> = None;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -282,68 +284,87 @@ impl XimodApp {
                             .file_name()
                             .map(|n| n.to_string_lossy().to_string())
                             .unwrap_or_default();
-                        ui.label(self.i18n.t_arg("crc-other-version", "dict", &name));
+                        ui.label(rtl::v(
+                            ui,
+                            self.i18n.t_arg("crc-other-version", "dict", &name),
+                        ));
                         let date = if dict_id.written > 0 {
                             crate::backup::display_datetime(&self.i18n, dict_id.written)
                         } else {
                             "—".to_string()
                         };
                         ui.label(
-                            egui::RichText::new(self.i18n.t_args(
-                                "crc-details",
-                                &[
-                                    ("size", &fmt(ident.size)),
-                                    ("crc", &ident.crc_hex()),
-                                    ("dsize", &fmt(dict_id.size)),
-                                    ("dcrc", &dict_id.crc_hex()),
-                                    ("date", &date),
-                                ],
+                            egui::RichText::new(rtl::v(
+                                ui,
+                                self.i18n.t_args(
+                                    "crc-details",
+                                    &[
+                                        ("size", &fmt(ident.size)),
+                                        ("crc", &ident.crc_hex()),
+                                        ("dsize", &fmt(dict_id.size)),
+                                        ("dcrc", &dict_id.crc_hex()),
+                                        ("date", &date),
+                                    ],
+                                ),
                             ))
                             .weak()
                             .small(),
                         );
                         ui.add_space(6.0);
-                        ui.label(
+                        ui.label(rtl::v(
+                            ui,
                             self.i18n
                                 .t_arg("crc-changed-lines", "n", &fmt(*changed as u64)),
-                        );
+                        ));
                         ui.add_space(8.0);
                         ui.horizontal_wrapped(|ui| {
                             if ui
-                                .button(egui::RichText::new(self.i18n.t("crc-continue")).strong())
+                                .button(
+                                    egui::RichText::new(rtl::t(self.i18n.t("crc-continue")))
+                                        .strong(),
+                                )
                                 .clicked()
                                 || esc
                             {
                                 pick = Some(Pick::Continue);
                             }
-                            if ui.button(self.i18n.t("crc-update")).clicked() {
+                            if ui.button(rtl::t(self.i18n.t("crc-update"))).clicked() {
                                 pick = Some(Pick::Update);
                             }
-                            if ui.button(self.i18n.t("crc-without")).clicked() {
+                            if ui.button(rtl::t(self.i18n.t("crc-without"))).clicked() {
                                 pick = Some(Pick::Without);
                             }
                         });
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new(self.i18n.t("crc-once")).weak().small());
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("crc-once")))
+                                .weak()
+                                .small(),
+                        );
                     }
                     CrcAsk::Renamed { old, old_id } => {
                         let dict = old
                             .file_name()
                             .map(|n| n.to_string_lossy().to_string())
                             .unwrap_or_default();
-                        ui.label(self.i18n.t_args(
-                            "crc-renamed-ask",
-                            &[("old", &old_id.plugin), ("dict", &dict)],
+                        ui.label(rtl::v(
+                            ui,
+                            self.i18n.t_args(
+                                "crc-renamed-ask",
+                                &[("old", &old_id.plugin), ("dict", &dict)],
+                            ),
                         ));
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             if ui
-                                .button(egui::RichText::new(self.i18n.t("btn-yes")).strong())
+                                .button(
+                                    egui::RichText::new(rtl::t(self.i18n.t("btn-yes"))).strong(),
+                                )
                                 .clicked()
                             {
                                 pick = Some(Pick::RenameYes);
                             }
-                            if ui.button(self.i18n.t("btn-no")).clicked() || esc {
+                            if ui.button(rtl::t(self.i18n.t("btn-no"))).clicked() || esc {
                                 pick = Some(Pick::RenameNo);
                             }
                         });
@@ -434,27 +455,34 @@ impl XimodApp {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
         let mut answer: Option<bool> = None;
-        egui::Window::new(self.i18n.t_arg("crc-title", "doc", &doc.file_name()))
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .default_width(480.0)
-            .show(ctx, |ui| {
-                ui.set_max_width(480.0);
-                ui.label(self.i18n.t_arg("crc-rewrite-ask", "dict", &name));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button(self.i18n.t("btn-yes")).clicked() {
-                        answer = Some(true);
-                    }
-                    if ui.button(self.i18n.t("btn-no")).clicked()
-                        || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-                    {
-                        answer = Some(false);
-                    }
-                });
+        egui::Window::new(rtl::t(self.i18n.t_arg(
+            "crc-title",
+            "doc",
+            &doc.file_name(),
+        )))
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .default_width(480.0)
+        .show(ctx, |ui| {
+            ui.set_max_width(480.0);
+            ui.label(rtl::v(
+                ui,
+                self.i18n.t_arg("crc-rewrite-ask", "dict", &name),
+            ));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(rtl::t(self.i18n.t("btn-yes"))).clicked() {
+                    answer = Some(true);
+                }
+                if ui.button(rtl::t(self.i18n.t("btn-no"))).clicked()
+                    || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                {
+                    answer = Some(false);
+                }
             });
+        });
         match answer {
             Some(true) => {
                 self.crc.rewrite_ask = None;

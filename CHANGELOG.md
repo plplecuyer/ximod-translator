@@ -6,6 +6,125 @@ version étiquetée devient le corps de la page de version (S-02).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-04
+
+Fin du lot 3 de l'étape 3 : à côté de la traduction partagée, la colonne
+Perso, les variantes par personnage (Sim Settlements 2 pour Nate et pour
+Nora, chacune vers sa sortie) et les étiquettes ; le dictionnaire du mod
+passe au format 5 pour les garder ; l'interface est proposée en arabe,
+affichée de droite à gauche.
+
+**À savoir avant de mettre à jour** : un dictionnaire de mod réécrit par la
+0.6.0 est au format 5. Une 0.5.x le lit encore, mais s'il est ensuite
+réécrit par elle, il perd ses variantes, sa colonne Perso et ses étiquettes.
+Avant sa première réécriture au format 5, la 0.6.0 garde une copie au
+format 4 dans `backups/`.
+
+### Ajouté
+- Colonne Perso (étape 3, lot 3, B-26, D-127) : une variante personnelle
+  de la traduction, à côté de la traduction partagée, qui ne bouge jamais.
+  Options › Colonnes › Perso (`[Columns] ShowPerso`), cellule et champ de
+  la fenêtre d'édition ; menu de la ligne Perso ▸ et Outils › Transformer :
+  « Utiliser la colonne Perso » (le jeu reçoit la Perso ; traduction grisée,
+  pastille P, info-bulle), « Annuler la colonne Perso », « Copier la
+  traduction dans Perso », « Effacer Perso », opérations annulables notées
+  au journal. Filtre « Perso : » ; vérification qualité de la Perso
+  (« Perso — … ») ; export : la Perso des lignes qui l'utilisent, option
+  « Écrire la traduction partagée (sans Perso) » et `ximod-cli export
+  --no-perso`. La Perso ne va que dans le dictionnaire du mod et le pivot
+  JSON : ni les bases partagées (un autre dictionnaire de mod dans la pile
+  n'apporte que sa traduction), ni la conversion ximdb → EET / SST, ni
+  l'import ximod-cli vers un ximdb ; un EET appliqué donne son champ PERSO
+  aux lignes qui correspondent exactement, non utilisé.
+- Variantes par personnage (étape 3, lot 3, B-27, D-128 à D-130) : une
+  seconde traduction facultative par ligne, écrite dans sa propre sortie
+  (Sim Settlements 2 pour Nate et pour Nora). Outils › Variantes du
+  document… (nom de la traduction commune, variantes et dossiers de sortie,
+  ajouter / renommer / supprimer, huit au plus) ; une colonne par variante
+  (`[Columns] ShowVariants`) et un champ par variante dans la fenêtre
+  d'édition (« = Traduction ») ; menu de la ligne Variante ▸ (copier la
+  traduction, effacer, marquer à jour) ; Dictionnaires › Charger dans une
+  variante… (plugin apparié par enregistrement, STRINGS, dictionnaire ;
+  aperçu ; seulement les lignes qui diffèrent) ; marque ⚠ quand la
+  traduction change après la variante ; filtre « Variante : » ;
+  vérification qualité de chaque variante. Export : groupe « Sorties »,
+  chaque sortie sous son nom de fichier habituel dans le dossier de sa
+  variante, une ligne qui a un texte de variante l'écrivant quel que soit
+  son statut (sauf Ignoré). ximod-cli : `apply --variant <nom> --load
+  <fichier> [--match record|text]`, `export --variants common|all|<noms>`.
+  Recette sur Sim Settlements 2 3.8.1a : les 569 lignes qui distinguent
+  Nora sont chargées, et les deux sorties ne diffèrent des traductions
+  publiées que par les noms des modèles d'objets jamais affichés en jeu
+  (laissés en source) et les fins de ligne alignées sur la source.
+- Étiquettes (étape 3, lot 3, B-24, D-131) : des noms en clair déclarés
+  dans le document avec leur couleur, autant qu'on veut par ligne, et
+  l'étiquette réservée « En attente de réponse » (`@pending`, affichée dans
+  la langue de l'interface), qui propose d'écrire la question, montrée en
+  tête de la colonne Commentaire ; ce n'est pas un statut. Menu de la ligne
+  Étiquettes ▸ (une case par étiquette, Nouvelle étiquette…, Gérer les
+  étiquettes…), colonne Étiquettes en pastilles (`[Columns] ShowTags`),
+  pastilles et champ dans la fenêtre d'édition, Outils › Étiquettes du
+  document… (renommer, couleur, supprimer, poser ou retirer sur la vue),
+  filtre « Étiquettes » à trois états (inclure, exclure, indifférent ;
+  « Sans étiquette » ; au moins une / toutes). Dictionnaires › Exporter par
+  étiquette… (ximdb avec étiquettes et variantes, EET, SST, XML, JSON pivot
+  sans ; un fichier par étiquette) et Reprendre un dictionnaire partiel…
+  (le retour d'un collaborateur). Trois commandes sans raccourci d'origine
+  dans la table des raccourcis. ximod-cli : `convert <dictionnaire> --tag
+  <noms> [--split [--format …]] -o …`, `check --tag`, `apply --return`.
+  Recette sur Apocalypse : export de 12 lignes en ximdb, EET et XML, 12 + 40
+  en un fichier par étiquette, filtre 7 / 5, retour de 12 lignes, plugin
+  identique avec et sans étiquettes.
+- Interface en arabe (étape 3, lot 3, B.5, D-132) : l'arabe revient dans
+  Paramètres › Général › Langue de l'interface. Chaque texte de
+  l'interface entre dans egui par `ui::rtl` (`rtl::t` sur une ligne,
+  `rtl::v` à la largeur du libellé, `rtl::tip` pour les info-bulles), qui
+  le met dans l'ordre de lecture (menus, boutons, cases, titres,
+  info-bulles, barre d'état, journal, fenêtres indépendantes) ; les valeurs
+  insérées par Fluent (chemin, fichier, nombre, raccourci) sont isolées et
+  restent entières. Journal enregistré, fichiers, exports CSV,
+  presse-papiers, titres des fenêtres du système et ximod-cli restent dans
+  l'ordre logique, sans marque d'isolement. Migration par
+  `tools/rtl_migrate.py` (≈ 2 000 appels), gardée par `tests/rtl_entries.rs` ;
+  feuille de comparaison egui / Chromium : `examples/rtl_sheet.rs` et
+  `tools/rtl_sheet.py`. Écarts : disposition non mise en miroir (tout
+  reste aligné à gauche) ; un libellé très long d'une fenêtre dimensionnée
+  au premier affichage peut déborder légèrement.
+
+### Modifié
+- Dictionnaire du mod au format 5 (étape 3, lot 3, D-98, D-126) : la ligne
+  peut porter Perso et sa marque « utilisée », des variantes nommées, les
+  variantes à revoir et des étiquettes (clés `q`, `u`, `v`, `s`, `t` de
+  l'objet du huitième élément), l'en-tête les variantes déclarées, le nom de
+  la traduction commune et les étiquettes déclarées. Une ligne encore à
+  traduire est gardée, sans traduction, quand elle a l'une de ces données.
+  La question d'« En attente de réponse » (B-24) y va aussi (clé `n`).
+  Le pivot JSON les porte aussi ; l'historique (A-18) enregistre une entrée
+  par colonne changée (`var`), et « Revenir à cette version » la rétablit.
+  Les versions 0.5 lisent le fichier (clés ignorées) ; la première
+  réécriture d'un fichier de format 4 en garde une copie
+  `backups/<nom>.f4-<date>.ximdb`, signalée au journal et par ximod-cli.
+- Dépendances mises à jour (`cargo update` des 03 et 04/12/2026, après la
+  0.5.1) : async-task 4.8.0, find-msvc-tools 0.1.17, os_pipe 1.2.4,
+  polling 3.12.0, rustls 0.23.48, xcursor 0.3.12. Aucun changement de code.
+- Les autres langues de l'interface ne passent pas par le calcul de
+  l'ordre de lecture : affichage identique au pixel près (quatre écrans
+  comparés en français avec la version précédente).
+
+### Corrigé
+- Ctrl+Z sur la déclaration, le renommage ou la suppression d'une variante
+  rétablit aussi la liste des variantes du document (elle était seulement
+  resynchronisée) ; de même pour les étiquettes.
+- Le dictionnaire du mod reconnaît exactement, par leur FormID, les lignes
+  sans EDID (répliques INFO, notamment) : elles revenaient « Traduit par
+  similarité » au lieu de leur statut, et n'étaient donc pas exportées
+  (constaté par la recette B-27 sur Sim Settlements 2).
+- Choisir la langue cible d'un document déjà ouvert lit aussi, dans
+  l'en-tête du dictionnaire du mod, les règles d'exclusion apprises et les
+  variantes déclarées (seule l'ouverture le faisait).
+- `ximod-cli compare --mode` accepte `record` et `text`, et refuse toute
+  autre valeur (constat B.6).
+
 ## [0.5.1] - 2026-12-03
 
 Version corrective de la 0.5.0, issue du chemin de base rejoué sur
@@ -32,6 +151,13 @@ Traduction ou à DeepL en parties propres, chacune ouverte dans la page.
 
 ### Modifié
 - Nouvel écran d'accueil (`assets/images/splash.png`, version 0.5.1).
+- Dépendances mises à jour (`cargo update` du 03/12/2026, compatible
+  Rust 1.97) : ahash 0.8.15, android_system_properties 0.1.7, arrayvec
+  0.7.9, byteorder 1.5.1, find-msvc-tools 0.1.16, futures-lite 2.7.0,
+  http 1.6.0, pin-project-lite 0.2.19, rustls 0.23.47, sha2 0.11.3,
+  webbrowser 1.2.8, zerocopy 0.8.66, zip 9.9.0, zune-core 0.5.4 ;
+  dirs-sys tire désormais windows-sys 0.101 et windows-link 0.101 (Windows
+  seulement). Aucun changement de code.
 - Fichiers qui ne servaient plus, retirés : la barre de progression de
   l'écran d'accueil (`barre.png`, `cadre.png` et son code : la
   préparation du lancement se suit dans la barre d'état depuis E-13), le

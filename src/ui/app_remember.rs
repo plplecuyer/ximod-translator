@@ -2,6 +2,7 @@
 //! the remembered answers applied without asking, and the « Questions
 //! mémorisées » group of Paramètres › Général.
 
+use crate::ui::rtl;
 use eframe::egui;
 
 use super::XimodApp;
@@ -37,12 +38,16 @@ pub(crate) fn remember_box(ui: &mut egui::Ui, i18n: &I18n, draft: &mut RememberD
             ..RememberDraft::default()
         };
     }
-    ui.checkbox(&mut draft.on, i18n.t("remember-choice"));
+    ui.checkbox(&mut draft.on, rtl::t(i18n.t("remember-choice")));
     if draft.on {
         ui.horizontal(|ui| {
             ui.add_space(22.0);
-            ui.radio_value(&mut draft.forever, false, i18n.t("remember-session"));
-            ui.radio_value(&mut draft.forever, true, i18n.t("remember-forever"));
+            ui.radio_value(
+                &mut draft.forever,
+                false,
+                rtl::t(i18n.t("remember-session")),
+            );
+            ui.radio_value(&mut draft.forever, true, rtl::t(i18n.t("remember-forever")));
         });
     }
 }
@@ -105,23 +110,26 @@ impl XimodApp {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(self.i18n.t("settings-remembered")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-remembered"))).strong());
         let list = self.remembered.list();
         if list.is_empty() {
             ui.label(
-                egui::RichText::new(self.i18n.t("settings-remembered-none"))
+                egui::RichText::new(rtl::v(ui, self.i18n.t("settings-remembered-none")))
                     .weak()
                     .small(),
             );
         } else {
             let (session, forever) = self.remembered.counts();
-            ui.label(self.i18n.t_args(
-                "settings-remembered-n",
-                &[
-                    ("n", &list.len().to_string()),
-                    ("session", &session.to_string()),
-                    ("forever", &forever.to_string()),
-                ],
+            ui.label(rtl::v(
+                ui,
+                self.i18n.t_args(
+                    "settings-remembered-n",
+                    &[
+                        ("n", &list.len().to_string()),
+                        ("session", &session.to_string()),
+                        ("forever", &forever.to_string()),
+                    ],
+                ),
             ));
             for (q, a, scope) in list {
                 let (question, answer) = texts(&self.i18n, q, a);
@@ -135,7 +143,7 @@ impl XimodApp {
                 );
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
-                    ui.label(format!("• {line}"));
+                    ui.label(rtl::v(ui, format!("• {line}")));
                 });
             }
         }
@@ -143,7 +151,7 @@ impl XimodApp {
         if ui
             .add_enabled(
                 !self.remembered.is_empty(),
-                egui::Button::new(self.i18n.t("settings-reask")),
+                egui::Button::new(rtl::t(self.i18n.t("settings-reask"))),
             )
             .clicked()
         {

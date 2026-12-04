@@ -6,6 +6,8 @@
 //! written. Fields that only exist in one format are carried through so that a
 //! round-trip in the *same* format is faithful.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// The eight `sStrParam` status bits of an xTranslator SST record, in bit order.
@@ -98,6 +100,25 @@ pub struct TmEntry {
     /// The reviewer's text (A-17); empty when the line was not reviewed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub review: String,
+    /// The export variants of the line (B-27, format 5): name → text; a
+    /// variant without text takes the common translation in its output.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, String>,
+    /// The Perso variant ([`TmEntry::perso`]) goes to the game in place of
+    /// the translation (B-26, D-127); the translation is never moved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub perso_on: bool,
+    /// The variants to review: the translation changed after them (B-27,
+    /// D-130).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants_stale: Vec<String>,
+    /// The tags of the line (B-24); the reserved ones begin with « @ ».
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// The user's note on the line (B-24): the question of « En attente de
+    /// réponse », shown first in the Commentaire column.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 fn default_index() -> i32 {
@@ -137,6 +158,11 @@ impl Default for TmEntry {
             eet_raw: None,
             prov: String::new(),
             review: String::new(),
+            variants: BTreeMap::new(),
+            perso_on: false,
+            variants_stale: Vec::new(),
+            tags: Vec::new(),
+            note: String::new(),
         }
     }
 }
@@ -159,6 +185,65 @@ impl TmEntry {
             self.status_eet = -1;
             self.status_sst.clear();
         }
+    }
+}
+
+/// What a line carries beside its translation since format 5 (D-98, D-126):
+/// the Perso variant and its switch (B-26), the export variants and those
+/// to review (B-27), the tags (B-24). Captured by the undo, stored in the
+/// mod's own dictionary only.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LineData {
+    pub perso: String,
+    pub perso_on: bool,
+    pub variants: BTreeMap<String, String>,
+    pub stale: Vec<String>,
+    pub tags: Vec<String>,
+    /// The user's note (B-24).
+    pub note: String,
+}
+
+impl LineData {
+    pub fn of(e: &TmEntry) -> LineData {
+        LineData {
+            perso: e.perso.clone(),
+            perso_on: e.perso_on,
+            variants: e.variants.clone(),
+            stale: e.variants_stale.clone(),
+            tags: e.tags.clone(),
+            note: e.note.clone(),
+        }
+    }
+
+    pub fn put(&self, e: &mut TmEntry) {
+        e.perso = self.perso.clone();
+        e.perso_on = self.perso_on;
+        e.variants = self.variants.clone();
+        e.variants_stale = self.stale.clone();
+        e.tags = self.tags.clone();
+        e.note = self.note.clone();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.perso.is_empty()
+            && !self.perso_on
+            && self.variants.is_empty()
+            && self.stale.is_empty()
+            && self.tags.is_empty()
+            && self.note.is_empty()
+    }
+
+    /// Approximate memory footprint (the undo stack's byte bound).
+    pub fn bytes(&self) -> usize {
+        self.perso.len()
+            + self
+                .variants
+                .iter()
+                .map(|(k, v)| k.len() + v.len() + 48)
+                .sum::<usize>()
+            + self.stale.iter().map(|s| s.len() + 24).sum::<usize>()
+            + self.tags.iter().map(|s| s.len() + 24).sum::<usize>()
+            + self.note.len()
     }
 }
 
@@ -223,6 +308,34 @@ pub struct TmMeta {
     /// The exclusion rules turned off for this document (B-18).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules_off: Vec<String>,
+    /// The export variants declared for the document (B-27, format 5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<VariantDecl>,
+    /// The name of the common translation (« Nate »), the folder of its
+    /// output when the document has variants; empty = none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub common: String,
+    /// The tags declared for the document, with their colour (B-24).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<TagDecl>,
+}
+
+/// An export variant declared for a document (B-27): its name and the
+/// folder its output is written to (D-128).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VariantDecl {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dir: String,
+}
+
+/// A tag declared for a document (B-24): its name and its colour
+/// (`#rrggbb`, empty = the default one).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TagDecl {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
 }
 
 fn one_i32() -> i32 {
@@ -306,5 +419,47 @@ mod tests {
         assert!(!e.is_translated());
         e.trans = "Partir".into();
         assert!(e.is_translated());
+    }
+
+    /// T-F5-04: the pivot carries the variants, Perso used, the variants to
+    /// review, the tags and the declarations; a pivot without them reads as
+    /// before, and an entry without them writes none of their keys.
+    #[test]
+    fn the_pivot_carries_the_format_5_data() {
+        let mut e = TmEntry {
+            source: "I'm ready.".into(),
+            trans: "Je suis prêt.".into(),
+            perso: "Paré.".into(),
+            perso_on: true,
+            ..Default::default()
+        };
+        e.variants.insert("Nora".into(), "Je suis prête.".into());
+        e.variants_stale.push("Nora".into());
+        e.tags.push("lot 2".into());
+        let meta = TmMeta {
+            variants: vec![VariantDecl {
+                name: "Nora".into(),
+                dir: "Nora".into(),
+            }],
+            common: "Nate".into(),
+            tags: vec![TagDecl {
+                name: "lot 2".into(),
+                color: String::new(),
+            }],
+            ..Default::default()
+        };
+        let tm = TranslationMemory::new(vec![e.clone()], meta);
+        let j = serde_json::to_string(&tm).unwrap();
+        let back: TranslationMemory = serde_json::from_str(&j).unwrap();
+        assert_eq!(back.entries[0], e);
+        assert_eq!(back.meta.common, "Nate");
+        assert_eq!(back.meta.variants[0].name, "Nora");
+        assert_eq!(back.meta.tags[0].name, "lot 2");
+        let plain = serde_json::to_string(&TmEntry::default()).unwrap();
+        for k in ["variants", "perso_on", "variants_stale", "tags"] {
+            assert!(!plain.contains(k), "{plain}");
+        }
+        let old: TmEntry = serde_json::from_str(r#"{"source":"a","trans":"b"}"#).unwrap();
+        assert!(LineData::of(&old).is_empty());
     }
 }

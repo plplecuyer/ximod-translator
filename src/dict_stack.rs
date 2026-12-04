@@ -125,6 +125,19 @@ impl DictStack {
         entries: &mut [TmEntry],
         origins: &mut Vec<(usize, Origin)>,
     ) -> StackReport {
+        self.auto_translate_declared(entries, origins, &[])
+    }
+
+    /// [`auto_translate_entries`](Self::auto_translate_entries) for a
+    /// document whose variants are `variants` (B-27, R-B27-09): another
+    /// mod's dictionary gives the texts of the variants of the same name
+    /// with the translations it gives.
+    pub fn auto_translate_declared(
+        &self,
+        entries: &mut [TmEntry],
+        origins: &mut Vec<(usize, Origin)>,
+        variants: &[String],
+    ) -> StackReport {
         let mut r = StackReport::default();
         let mut forms = FormCache::new();
         for level in &self.levels {
@@ -132,6 +145,21 @@ impl DictStack {
             // The personal dictionary gives Personnalisé (B-04, decision D-13).
             let over = (level.role == Role::Personal).then_some(crate::status::Status::Custom);
             let first = origins.len();
+            // What a line carries beside its translation (format 5) comes
+            // from the mod's own dictionary (and its copies) only; a raw
+            // base applied (an EET file) may give its PERSO, as a Perso
+            // not used (B-26, R-B26-04 / 05).
+            let foreign = !matches!(level.role, Role::Mod | Role::Backups);
+            let snapshot: std::collections::HashMap<usize, crate::tm::LineData> = if foreign {
+                entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| (i, crate::tm::LineData::of(e)))
+                    .filter(|(_, d)| !d.is_empty())
+                    .collect()
+            } else {
+                Default::default()
+            };
             let mut found: std::collections::HashMap<usize, String> = Default::default();
             let norm = self.normalize.then_some(&mut forms);
             let n = level
@@ -164,6 +192,30 @@ impl DictStack {
                         }
                         _ => crate::provenance::dict(o.role, o.level, &o.file),
                     };
+                }
+            }
+            if foreign {
+                let raw = !crate::basedb::is_ximdb_path(&level.path);
+                let filled: std::collections::HashSet<usize> =
+                    origins[first..].iter().map(|(i, _)| *i).collect();
+                for (i, e) in entries.iter_mut().enumerate() {
+                    let now = crate::tm::LineData::of(e);
+                    let was = snapshot.get(&i).cloned().unwrap_or_default();
+                    if now == was {
+                        continue;
+                    }
+                    let mut keep = was;
+                    if raw && keep.perso.is_empty() {
+                        keep.perso = now.perso.clone();
+                    }
+                    if filled.contains(&i) {
+                        for (n, t) in &now.variants {
+                            if variants.contains(n) && !keep.variants.contains_key(n) {
+                                keep.variants.insert(n.clone(), t.clone());
+                            }
+                        }
+                    }
+                    keep.put(e);
                 }
             }
             r.per_level.push((name, n));
@@ -365,6 +417,68 @@ mod tests {
             DictStack::personal_path(&s, Path::new("/cfg/dict")),
             PathBuf::from("/cfg/dict/personal_ENG-FRA.ximdb")
         );
+    }
+
+    /// R-B26-04 / 05: Perso, variants and tags come from the mod's own
+    /// dictionary; another mod's dictionary in the stack gives its
+    /// translation alone; an EET applied gives its PERSO, not used.
+    #[test]
+    fn the_format_5_data_come_from_the_own_dictionary() {
+        let root = std::env::temp_dir().join(format!("ximod-stack-f5-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut r = row("INFO", "NAM1", 1, "A", "a", "Vous avez raison.");
+        r.status = Some("validated".into());
+        r.data.perso = "T'as raison.".into();
+        r.data.perso_on = true;
+        r.data.tags = vec!["lot 2".into()];
+        let file = root.join("Autre_ENG-FRA.ximdb");
+        write_ximdb(vec![r], "fra", &file).unwrap();
+        let level = |role| DictStack {
+            levels: vec![Level {
+                role,
+                path: file.clone(),
+                db: Arc::new(BaseDb::from_file(&file).unwrap()),
+            }],
+            normalize: false,
+        };
+        let mk = || vec![entry("INFO", "NAM1", 1, "A", "a")];
+        let mut es = mk();
+        level(Role::External).auto_translate_entries(&mut es, &mut Vec::new());
+        assert_eq!(es[0].trans, "Vous avez raison.");
+        assert_eq!(
+            crate::tm::LineData::of(&es[0]),
+            crate::tm::LineData::default()
+        );
+        let mut es = mk();
+        level(Role::Mod).auto_translate_entries(&mut es, &mut Vec::new());
+        assert!(es[0].perso_on && es[0].tags == ["lot 2"]);
+        // An EET of the same records with a PERSO, as an external base.
+        let mut tm = TranslationMemory {
+            meta: Default::default(),
+            entries: vec![entry("INFO", "NAM1", 1, "A", "a")],
+            history: Vec::new(),
+        };
+        tm.entries[0].trans = "Vous avez raison.".into();
+        tm.entries[0].perso = "T'as raison.".into();
+        tm.entries[0].set_translated_flags(true);
+        let eet = root.join("Autre.eet");
+        crate::tm::save(&tm, &eet).unwrap();
+        let stack = DictStack {
+            levels: vec![Level {
+                role: Role::External,
+                path: eet.clone(),
+                db: Arc::new(BaseDb::from_file(&eet).unwrap()),
+            }],
+            normalize: false,
+        };
+        let mut es = mk();
+        stack.auto_translate_entries(&mut es, &mut Vec::new());
+        assert_eq!(
+            (es[0].perso.as_str(), es[0].perso_on),
+            ("T'as raison.", false)
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The tree's order is the priority; reordering changes the winner;

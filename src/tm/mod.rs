@@ -18,7 +18,7 @@ pub mod sst;
 pub mod strings;
 pub mod xml;
 
-pub use model::{TmEntry, TmMeta, TranslationMemory};
+pub use model::{LineData, TagDecl, TmEntry, TmMeta, TranslationMemory, VariantDecl};
 
 use anyhow::{Result, bail};
 use std::path::Path;

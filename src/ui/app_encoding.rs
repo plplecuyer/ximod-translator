@@ -3,6 +3,7 @@
 //! when the source language is unknown, forced by Fichier ▸ Encodage du
 //! fichier… and kept in the mod's dictionary — and the dialog itself.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::path::Path;
 
@@ -400,20 +401,20 @@ impl XimodApp {
             .collect();
         let mut action: Option<bool> = None;
         let error_c = ctx.global_style().visuals.error_fg_color;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .default_width(620.0)
             .show(ctx, |ui| {
-                ui.label(egui::RichText::new(&game_line).weak().small());
+                ui.label(egui::RichText::new(rtl::v(ui, &game_line)).weak().small());
                 ui.add_space(6.0);
                 egui::Grid::new("ximod-encoding-grid")
                     .num_columns(3)
                     .spacing([8.0, 8.0])
                     .show(ui, |ui| {
-                        ui.strong(&labels.0);
+                        ui.strong(rtl::v(ui, &labels.0));
                         let cur = names
                             .iter()
                             .find(|(p, _)| *p == dlg.read)
@@ -421,22 +422,22 @@ impl XimodApp {
                             .unwrap_or_default();
                         egui::ComboBox::from_id_salt("ximod-encoding-read")
                             .width(400.0)
-                            .selected_text(cur)
+                            .selected_text(rtl::t(cur))
                             .show_field(ui, |ui| {
                                 for (p, n) in &names {
-                                    ui.selectable_value(&mut dlg.read, *p, n);
+                                    ui.selectable_value(&mut dlg.read, *p, rtl::t(n));
                                 }
                             });
                         if ui
-                            .add_enabled(dlg.read.is_some(), egui::Button::new(&labels.2))
-                            .on_disabled_hover_text(self.i18n.t("encoding-reload-tip"))
+                            .add_enabled(dlg.read.is_some(), egui::Button::new(rtl::t(&labels.2)))
+                            .on_disabled_hover_text(rtl::tip(self.i18n.t("encoding-reload-tip")))
                             .clicked()
                         {
                             dlg.reload = true;
                             action = Some(true);
                         }
                         ui.end_row();
-                        ui.strong(&labels.1);
+                        ui.strong(rtl::v(ui, &labels.1));
                         let cur = names_out
                             .iter()
                             .find(|(p, _)| *p == dlg.write)
@@ -444,41 +445,49 @@ impl XimodApp {
                             .unwrap_or_default();
                         egui::ComboBox::from_id_salt("ximod-encoding-write")
                             .width(400.0)
-                            .selected_text(cur)
+                            .selected_text(rtl::t(cur))
                             .show_field(ui, |ui| {
                                 for (p, n) in &names_out {
-                                    ui.selectable_value(&mut dlg.write, *p, n);
+                                    ui.selectable_value(&mut dlg.write, *p, rtl::t(n));
                                 }
                             });
                         ui.label("");
                         ui.end_row();
                     });
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(&labels.3).weak().small());
+                ui.label(egui::RichText::new(rtl::v(ui, &labels.3)).weak().small());
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if preview.is_empty() {
-                        ui.label(egui::RichText::new(&labels.4).weak());
+                        ui.label(egui::RichText::new(rtl::v(ui, &labels.4)).weak());
                     }
                     for (rec, text) in &preview {
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(rec).monospace().weak().small());
-                            ui.add(egui::Label::new(text).truncate());
+                            ui.label(
+                                egui::RichText::new(rtl::v(ui, rec))
+                                    .monospace()
+                                    .weak()
+                                    .small(),
+                            );
+                            ui.add(egui::Label::new(rtl::v(ui, text)).truncate());
                         });
                     }
                 });
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(&labels.5).weak().small());
+                ui.label(egui::RichText::new(rtl::v(ui, &labels.5)).weak().small());
                 if let Some(b) = &bad_line {
-                    ui.colored_label(error_c, b);
+                    ui.colored_label(error_c, rtl::v(ui, b));
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(&labels.7).clicked() {
+                        if ui.button(rtl::t(&labels.7)).clicked() {
                             action = Some(false);
                         }
-                        if ui.button(egui::RichText::new(&labels.6).strong()).clicked() {
+                        if ui
+                            .button(egui::RichText::new(rtl::t(&labels.6)).strong())
+                            .clicked()
+                        {
                             action = Some(true);
                         }
                     });

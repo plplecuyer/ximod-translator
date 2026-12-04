@@ -454,6 +454,13 @@ pub struct AppConfig {
     pub rich_tooltips: bool,
     /// The Relecture column of the grid (`[Columns] ShowReview`, A-17).
     pub show_review: bool,
+    /// The Perso column of the grid (`[Columns] ShowPerso`, B-26).
+    pub show_perso: bool,
+    /// The columns of the variants (`[Columns] ShowVariants`, B-27),
+    /// shown by default.
+    pub show_variants: bool,
+    /// The Étiquettes column of the grid (`[Columns] ShowTags`, B-24).
+    pub show_tags: bool,
     /// The status buttons column of the grid (`[Columns] ShowStatusButtons`,
     /// A-04).
     pub show_status_buttons: bool,
@@ -699,6 +706,9 @@ impl Default for AppConfig {
             show_provenance: false,
             rich_tooltips: true,
             show_review: false,
+            show_perso: false,
+            show_variants: true,
+            show_tags: false,
             show_status_buttons: false,
             export_generated_comments: false,
             export_untranslated_copy: true,
@@ -1442,6 +1452,15 @@ impl AppConfig {
         if let Some(v) = values.get("ShowReview") {
             config.show_review = matches!(v.trim(), "1" | "true" | "yes");
         }
+        if let Some(v) = values.get("ShowPerso") {
+            config.show_perso = matches!(v.trim(), "1" | "true" | "yes");
+        }
+        if let Some(v) = values.get("ShowVariants") {
+            config.show_variants = matches!(v.trim(), "1" | "true" | "yes");
+        }
+        if let Some(v) = values.get("ShowTags") {
+            config.show_tags = matches!(v.trim(), "1" | "true" | "yes");
+        }
         if let Some(v) = values.get("ShowStatusButtons") {
             config.show_status_buttons = matches!(v.trim(), "1" | "true" | "yes");
         }
@@ -1971,6 +1990,9 @@ impl AppConfig {
             "ShowReview={}",
             if self.show_review { 1 } else { 0 }
         ));
+        lines.push(format!("ShowPerso={}", u8::from(self.show_perso)));
+        lines.push(format!("ShowVariants={}", u8::from(self.show_variants)));
+        lines.push(format!("ShowTags={}", u8::from(self.show_tags)));
         lines.push(format!(
             "ShowProvenance={}",
             if self.show_provenance { 1 } else { 0 }

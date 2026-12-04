@@ -302,6 +302,12 @@ pub struct Criteria {
     pub statuses: [bool; status::COUNT],
     /// « Provenance : » (B-09, R-B09-06).
     pub prov: crate::provenance::ProvFilter,
+    /// « Perso : » (B-26, R-B26-07).
+    pub perso: crate::perso::PersoFilter,
+    /// « Variante : » (B-27).
+    pub variant: crate::variants::VariantFilter,
+    /// « Étiquettes » (B-24, R-B24-04).
+    pub tags: crate::line_tags::TagFilter,
     /// Only the lines whose review differs from the translation (A-17).
     pub review_diff: bool,
     /// « = source » (`Some(true)`) / « ≠ source » (`Some(false)`) (A-21):
@@ -391,6 +397,9 @@ impl Default for Criteria {
             use_regex: false,
             statuses: [true; status::COUNT],
             prov: crate::provenance::ProvFilter::All,
+            perso: crate::perso::PersoFilter::All,
+            variant: crate::variants::VariantFilter::All,
+            tags: crate::line_tags::TagFilter::default(),
             review_diff: false,
             same_as_source: None,
             record: String::new(),
@@ -450,6 +459,15 @@ impl Criteria {
         if !self.prov.matches(e) {
             return false;
         }
+        if !self.perso.matches(e) {
+            return false;
+        }
+        if !self.variant.matches(e) {
+            return false;
+        }
+        if !self.tags.matches(e) {
+            return false;
+        }
         if self.review_diff && !crate::review::differs(e) {
             return false;
         }
@@ -486,6 +504,9 @@ impl Criteria {
             || self.max_chars > 0
             || self.statuses.iter().any(|b| !b)
             || self.prov != crate::provenance::ProvFilter::All
+            || self.perso != crate::perso::PersoFilter::All
+            || self.variant != crate::variants::VariantFilter::All
+            || self.tags.is_active()
             || self.review_diff
             || self.same_as_source.is_some()
             || self.formid.is_some()

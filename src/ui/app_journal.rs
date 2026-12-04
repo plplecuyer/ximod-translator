@@ -2,6 +2,7 @@
 //! of the status bar, the « Journal : … » chip of the filter bar, and the
 //! helpers that record an entry.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -237,7 +238,7 @@ impl XimodApp {
             ui.horizontal(|ui| {
                 let any_sel = !self.journal_win.selected.is_empty();
                 if ui
-                    .add_enabled(any_sel, egui::Button::new(&lbl_copy_sel))
+                    .add_enabled(any_sel, egui::Button::new(rtl::t(&lbl_copy_sel)))
                     .clicked()
                 {
                     copy = Some(
@@ -250,21 +251,24 @@ impl XimodApp {
                     );
                 }
                 if ui
-                    .add_enabled(!shown.is_empty(), egui::Button::new(&lbl_copy_all))
+                    .add_enabled(!shown.is_empty(), egui::Button::new(rtl::t(&lbl_copy_all)))
                     .clicked()
                 {
                     copy =
                         Some(self.journal_tsv(shown.iter().filter_map(|id| self.journal.get(*id))));
                 }
                 if ui
-                    .add_enabled(!shown.is_empty(), egui::Button::new(&lbl_save))
+                    .add_enabled(!shown.is_empty(), egui::Button::new(rtl::t(&lbl_save)))
                     .clicked()
                 {
                     save = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add_enabled(!self.journal.is_empty(), egui::Button::new(&lbl_clear))
+                        .add_enabled(
+                            !self.journal.is_empty(),
+                            egui::Button::new(rtl::t(&lbl_clear)),
+                        )
                         .clicked()
                     {
                         clear = true;
@@ -276,19 +280,19 @@ impl XimodApp {
         egui::CentralPanel::default().show(vui, |ui| {
             // The filters (1).
             ui.horizontal_wrapped(|ui| {
-                ui.label(&lbl_level);
+                ui.label(rtl::v(ui, &lbl_level));
                 let cur = match self.journal_win.view.min_level {
                     None | Some(Level::Info) => &lbl_all,
                     Some(Level::Warn) => &lbl_warn,
                     Some(Level::Error) => &lbl_err,
                 };
                 egui::ComboBox::from_id_salt("journal-level")
-                    .selected_text(cur.as_str())
+                    .selected_text(rtl::t(cur.as_str()))
                     .show_field(ui, |ui| {
                         let v = &mut self.journal_win.view.min_level;
-                        ui.selectable_value(v, None, &lbl_all);
-                        ui.selectable_value(v, Some(Level::Warn), &lbl_warn);
-                        ui.selectable_value(v, Some(Level::Error), &lbl_err);
+                        ui.selectable_value(v, None, rtl::t(&lbl_all));
+                        ui.selectable_value(v, Some(Level::Warn), rtl::t(&lbl_warn));
+                        ui.selectable_value(v, Some(Level::Error), rtl::t(&lbl_err));
                     });
                 let cur_doc = self
                     .journal_win
@@ -297,23 +301,23 @@ impl XimodApp {
                     .clone()
                     .unwrap_or_else(|| lbl_doc_all.clone());
                 egui::ComboBox::from_id_salt("journal-doc")
-                    .selected_text(cur_doc)
+                    .selected_text(rtl::t(cur_doc))
                     .show_field(ui, |ui| {
                         let v = &mut self.journal_win.view.doc;
-                        ui.selectable_value(v, None, &lbl_doc_all);
+                        ui.selectable_value(v, None, rtl::t(&lbl_doc_all));
                         for d in &docs {
-                            ui.selectable_value(v, Some(d.clone()), d);
+                            ui.selectable_value(v, Some(d.clone()), rtl::t(d));
                         }
                     });
-                ui.label(&lbl_filter);
+                ui.label(rtl::v(ui, &lbl_filter));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.journal_win.view.text)
                         .desired_width(180.0),
                 );
-                ui.label(egui::RichText::new(&count).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, &count)).weak());
             });
             if let Some(t) = &trimmed {
-                ui.label(egui::RichText::new(t).weak().italics());
+                ui.label(egui::RichText::new(rtl::v(ui, t)).weak().italics());
             }
             ui.separator();
             // The list, virtualized, following the last entry.
@@ -324,14 +328,14 @@ impl XimodApp {
             ui.horizontal(|ui| {
                 ui.add_sized(
                     [time_w, row_h],
-                    egui::Label::new(egui::RichText::new(&lbl_time).strong()),
+                    egui::Label::new(egui::RichText::new(rtl::v(ui, &lbl_time)).strong()),
                 );
                 ui.add_space(level_w);
                 ui.add_sized(
                     [doc_w, row_h],
-                    egui::Label::new(egui::RichText::new(&lbl_doc).strong()),
+                    egui::Label::new(egui::RichText::new(rtl::v(ui, &lbl_doc)).strong()),
                 );
-                ui.label(egui::RichText::new(&lbl_msg).strong());
+                ui.label(egui::RichText::new(rtl::v(ui, &lbl_msg)).strong());
             });
             let warn_c = ui.visuals().warn_fg_color;
             let err_c = ui.visuals().error_fg_color;
@@ -370,17 +374,18 @@ impl XimodApp {
                         );
                         row.add_sized(
                             [time_w, row_h],
-                            egui::Label::new(crate::journal::time_text(e.at)).selectable(false),
+                            egui::Label::new(rtl::t(crate::journal::time_text(e.at)))
+                                .selectable(false),
                         );
                         row.add_sized(
                             [level_w, row_h],
-                            egui::Label::new(egui::RichText::new(icon).color(color))
+                            egui::Label::new(egui::RichText::new(rtl::t(icon)).color(color))
                                 .selectable(false),
                         )
-                        .on_hover_text(self.journal_level_label(e.level));
+                        .on_hover_text(rtl::tip(self.journal_level_label(e.level)));
                         row.add_sized(
                             [doc_w, row_h],
-                            egui::Label::new(e.doc.as_deref().unwrap_or(""))
+                            egui::Label::new(rtl::t(e.doc.as_deref().unwrap_or("")))
                                 .truncate()
                                 .selectable(false),
                         );
@@ -390,15 +395,15 @@ impl XimodApp {
                                 .paths
                                 .get(&e.id)
                                 .is_some_and(|p| open_paths.contains(p));
-                        if has_rows && row.small_button(&lbl_rows).clicked() {
+                        if has_rows && row.small_button(rtl::t(&lbl_rows)).clicked() {
                             show_rows = Some(e.id);
                         }
-                        let mut text = egui::RichText::new(&e.text);
+                        let mut text = egui::RichText::new(rtl::t(&e.text));
                         if e.level != Level::Info {
                             text = text.color(color);
                         }
-                        row.add(egui::Label::new(text).truncate().selectable(false));
-                        let resp = resp.on_hover_text(&e.text);
+                        row.add(egui::Label::new(rtl::t(text)).truncate().selectable(false));
+                        let resp = resp.on_hover_text(rtl::tip(&e.text));
                         if resp.clicked() {
                             let m = ui.input(|i| i.modifiers);
                             let id = e.id;
@@ -421,7 +426,7 @@ impl XimodApp {
             );
         }
         if let Some(text) = copy {
-            vctx.copy_text(text);
+            vctx.copy_text(crate::i18n::strip_isolates(&text).into_owned());
         }
         if clear {
             self.journal_ask_clear();
@@ -460,7 +465,7 @@ impl XimodApp {
         else {
             return;
         };
-        match std::fs::write(&path, text.as_bytes()) {
+        match std::fs::write(&path, crate::i18n::strip_isolates(text).as_bytes()) {
             Ok(()) => {
                 let msg = self
                     .i18n
@@ -500,13 +505,13 @@ impl XimodApp {
         let ask = self.i18n.t("journal-clear-ask");
         let (yes, no) = (self.i18n.t("journal-clear"), self.i18n.t("btn-cancel"));
         let mut choice = None;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(vctx, |ui| {
-                ui.label(&ask);
+                ui.label(rtl::v(ui, &ask));
                 ui.add_space(8.0);
                 super::app_remember::remember_box(
                     ui,
@@ -601,13 +606,13 @@ impl XimodApp {
         } else {
             text
         };
-        let mut rt = egui::RichText::new(text);
+        let mut rt = egui::RichText::new(rtl::t(text));
         if let Some(c) = color {
             rt = rt.color(c);
         }
         let key = super::cmd_text(ui.ctx(), crate::shortcuts::Cmd::Journal, &self.i18n);
-        ui.add(egui::Button::new(rt).small())
-            .on_hover_text(format!("{label} ({key})"))
+        ui.add(egui::Button::new(rtl::t(rt)).small())
+            .on_hover_text(rtl::tip(format!("{label} ({key})")))
             .clicked()
     }
 }

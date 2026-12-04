@@ -84,6 +84,10 @@ pub const COMMANDS: &[Command] = &[
             value("mode"),
             value("overwrite"),
             flag("write-dict"),
+            value("variant"),
+            value("load"),
+            value("match"),
+            value("return"),
         ],
     },
     Command {
@@ -110,7 +114,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "check",
         files: (1, 1),
-        opts: &[value("fail-on"), value("report")],
+        opts: &[value("fail-on"), value("report"), value("tag")],
     },
     Command {
         name: "export",
@@ -124,6 +128,8 @@ pub const COMMANDS: &[Command] = &[
             value("convert"),
             flag("strict"),
             flag("no-esl"),
+            flag("no-perso"),
+            value("variants"),
         ],
     },
     Command {
@@ -150,7 +156,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "convert",
         files: (1, 1),
-        opts: &[value("o")],
+        opts: &[value("o"), value("tag"), flag("split"), value("format")],
     },
     Command {
         name: "package",

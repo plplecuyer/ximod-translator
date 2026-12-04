@@ -53,6 +53,9 @@ pub struct BaseRow {
     pub prov: String,
     /// Review text (A-17) of the mod's own dictionary (format 4).
     pub review: String,
+    /// Perso, variants and tags of the mod's own dictionary (format 5,
+    /// D-98, D-126); empty elsewhere.
+    pub data: crate::tm::LineData,
 }
 
 impl BaseRow {
@@ -77,6 +80,11 @@ impl BaseRow {
             } else {
                 String::new()
             },
+            data: if with_status {
+                crate::tm::LineData::of(e)
+            } else {
+                crate::tm::LineData::default()
+            },
         }
     }
 }
@@ -84,7 +92,7 @@ impl BaseRow {
 impl Serialize for BaseRow {
     fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeSeq;
-        let extra = !self.prov.is_empty() || !self.review.is_empty();
+        let extra = !self.prov.is_empty() || !self.review.is_empty() || !self.data.is_empty();
         let n = if extra {
             8
         } else if self.status.is_some() {
@@ -107,6 +115,32 @@ impl Serialize for BaseRow {
             }
             if !self.review.is_empty() {
                 m.insert("r".into(), self.review.clone().into());
+            }
+            // Format 5 (D-98, D-126): the export variants, Perso apart.
+            let d = &self.data;
+            if !d.variants.is_empty() {
+                let v: serde_json::Map<String, serde_json::Value> = d
+                    .variants
+                    .iter()
+                    .map(|(k, t)| (k.clone(), t.clone().into()))
+                    .collect();
+                m.insert("v".into(), v.into());
+            }
+            if !d.perso.is_empty() {
+                m.insert("q".into(), d.perso.clone().into());
+            }
+            if d.perso_on {
+                m.insert("u".into(), true.into());
+            }
+            if !d.stale.is_empty() {
+                m.insert("s".into(), d.stale.clone().into());
+            }
+            if !d.tags.is_empty() {
+                m.insert("t".into(), d.tags.clone().into());
+            }
+            // The user's note (B-24).
+            if !d.note.is_empty() {
+                m.insert("n".into(), d.note.clone().into());
             }
             seq.serialize_element(&m)?;
         } else if let Some(st) = &self.status {
@@ -159,8 +193,10 @@ impl<'de> Deserialize<'de> for BaseRow {
                         )));
                     }
                 };
-                // Format 4: provenance and review (anything else is ignored).
+                // Format 4: provenance and review; format 5: variants,
+                // Perso and tags (anything else is ignored).
                 let (mut prov, mut review) = (String::new(), String::new());
+                let mut data = crate::tm::LineData::default();
                 if let Some(serde_json::Value::Object(m)) =
                     seq.next_element::<serde_json::Value>()?
                 {
@@ -170,6 +206,7 @@ impl<'de> Deserialize<'de> for BaseRow {
                     if let Some(serde_json::Value::String(r)) = m.get("r") {
                         review = r.clone();
                     }
+                    data = line_data(&m);
                 }
                 // Ignore any further element (forward compatibility).
                 while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
@@ -183,10 +220,53 @@ impl<'de> Deserialize<'de> for BaseRow {
                     status,
                     prov,
                     review,
+                    data,
                 })
             }
         }
         de.deserialize_seq(V)
+    }
+}
+
+/// The format-5 keys of the eighth element of a row (D-98, D-126):
+/// `v` the export variants, `q` Perso, `u` Perso used, `s` the variants to
+/// review, `t` the tags; a value of the wrong type is ignored.
+fn line_data(m: &serde_json::Map<String, serde_json::Value>) -> crate::tm::LineData {
+    let strings = |v: Option<&serde_json::Value>| -> Vec<String> {
+        v.and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str())
+                    .filter(|x| !x.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    crate::tm::LineData {
+        perso: m
+            .get("q")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        perso_on: m.get("u").and_then(|v| v.as_bool()).unwrap_or(false),
+        variants: m
+            .get("v")
+            .and_then(|v| v.as_object())
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, t)| Some((k.clone(), t.as_str()?.to_string())))
+                    .filter(|(k, t)| !k.is_empty() && !t.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        stale: strings(m.get("s")),
+        tags: strings(m.get("t")),
+        note: m
+            .get("n")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
     }
 }
 
@@ -196,7 +276,11 @@ impl<'de> Deserialize<'de> for BaseRow {
 /// whatever the field. A v2 reader accepts those rows as ordinary ones.
 /// Format 4 (B-09, A-17): an eighth element `{p, r}` per row of the mod's
 /// own dictionary, ignored by the older readers.
-pub const XIMDB_FORMAT: u32 = 4;
+/// Format 5 (D-98, D-126): that object may also carry `v`, `q`, `u`, `s`
+/// and `t` (variants, Perso, tags), and the header the declared variants,
+/// the name of the common translation and the declared tags; a reader of
+/// format 4 ignores them.
+pub const XIMDB_FORMAT: u32 = 5;
 
 /// The on-disk compact base: a version tag, the **target language** (ISO 639-3)
 /// the base translates into, and the rows. Only the lookup fields (plus the
@@ -227,6 +311,15 @@ struct BaseFile {
     enc_out: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vmad: Option<bool>,
+    /// The variants declared, the name of the common translation and the
+    /// tags declared (format 5, B-27, B-24), before the rules so that the
+    /// header reader finds them first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    variants: Vec<crate::tm::VariantDecl>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    common: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<crate::tm::TagDecl>,
     /// The exclusion rules learned on the mod and those turned off for it
     /// (B-18), optional like the rest of the header.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -331,6 +424,16 @@ type IdKey = (String, String, u32, String); // rec, field, formid, edid_lc
 /// cross-format reuse of an identical string — still match.
 type LooseKey = (String, String, String); // rec, field, source
 
+/// What the exact row of the mod's own dictionary keeps beside the
+/// translation and the status: provenance and review (format 4), Perso,
+/// variants and tags (format 5).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RowExtra {
+    pub prov: String,
+    pub review: String,
+    pub data: crate::tm::LineData,
+}
+
 /// An in-memory index of every translated line found in the base folders, built
 /// as two tiers so it works whatever indicators a source format preserves.
 #[derive(Debug, Clone, Default)]
@@ -346,8 +449,9 @@ pub struct BaseDb {
     /// they were left, not all Validé.
     exact_status: HashMap<ExactKey, Status>,
     /// The provenance and the review stored with an exact row of the mod's
-    /// own dictionary (format 4, B-09): a reopened line gets them back.
-    exact_extra: HashMap<ExactKey, (String, String)>,
+    /// own dictionary (format 4, B-09), its Perso, variants and tags
+    /// (format 5): a reopened line gets them back.
+    exact_extra: HashMap<ExactKey, RowExtra>,
     /// Text-only pairs (B-05): source text → translation, any field.
     text: HashMap<String, String>,
     /// Record, field, FormID, EDID → (source, translation): the lines of a
@@ -462,7 +566,7 @@ impl BaseDb {
 
     /// Exact tier: the translation and the stored status, if any.
     pub fn lookup_exact(&self, e: &TmEntry) -> Option<(&str, Option<Status>)> {
-        if e.formid == 0 || e.edid.is_empty() {
+        if e.formid == 0 {
             return None;
         }
         let k = (
@@ -479,10 +583,33 @@ impl BaseDb {
         }
     }
 
+    /// The exact row of a line, whatever it holds: its translation (empty
+    /// for a row kept for its status or its data alone) and its status
+    /// (B-24: the return of a part of the mod's dictionary).
+    pub fn lookup_row(&self, e: &TmEntry) -> Option<(String, Option<Status>)> {
+        if e.formid == 0 {
+            return None;
+        }
+        let k = (
+            e.rec_sig.clone(),
+            e.field_sig.clone(),
+            e.formid,
+            e.edid.to_lowercase(),
+            e.source.clone(),
+        );
+        let st = self.exact_status.get(&k).copied();
+        match self.exact.get(&k) {
+            Some(t) => Some((t.clone(), st)),
+            None if st.is_some() || self.exact_extra.contains_key(&k) => Some((String::new(), st)),
+            None => None,
+        }
+    }
+
     /// The provenance and the review stored with the exact row of a line
-    /// (the mod's own dictionary, format 4).
-    pub fn lookup_extra(&self, e: &TmEntry) -> Option<&(String, String)> {
-        if e.formid == 0 || e.edid.is_empty() || self.exact_extra.is_empty() {
+    /// (the mod's own dictionary, format 4), its Perso, variants and tags
+    /// (format 5).
+    pub fn lookup_extra(&self, e: &TmEntry) -> Option<&RowExtra> {
+        if e.formid == 0 || self.exact_extra.is_empty() {
             return None;
         }
         self.exact_extra.get(&(
@@ -631,7 +758,7 @@ impl BaseDb {
     /// Same record, field, FormID and EDID with another text: the old text
     /// and its translation (mode FormID seul, B-06).
     pub fn lookup_by_id(&self, e: &TmEntry) -> Option<(&str, &str)> {
-        if e.formid == 0 || e.edid.is_empty() {
+        if e.formid == 0 {
             return None;
         }
         let k = (
@@ -677,7 +804,10 @@ impl BaseDb {
         if trans.is_empty() && status.is_none() {
             return;
         }
-        if formid != 0 && !edid.is_empty() {
+        // The exact tier needs the FormID and the EDID; a row of the mod's
+        // own dictionary (with a status) needs the FormID alone: a dialogue
+        // reply (INFO) has no EDID and must come back as it was left.
+        if formid != 0 && (!edid.is_empty() || status.is_some()) {
             let key = (
                 rec.clone(),
                 field.clone(),
@@ -714,6 +844,26 @@ impl BaseDb {
                 Some(_) => *self.loose_rows.entry(key).or_insert(1) += 1,
                 None => {}
             }
+        }
+    }
+
+    /// The PERSO field of a dictionary applied by itself (an EET file,
+    /// B-26, R-B26-05): on the exact rows (strong indicators and source),
+    /// the line gets it as its Perso, not used. A folder of shared bases
+    /// never brings it.
+    fn add_perso(&mut self, tm: &TranslationMemory) {
+        for e in &tm.entries {
+            if e.perso.is_empty() || e.formid == 0 || e.edid.is_empty() {
+                continue;
+            }
+            let k = (
+                e.rec_sig.clone(),
+                e.field_sig.clone(),
+                e.formid,
+                e.edid.to_lowercase(),
+                e.source.clone(),
+            );
+            self.exact_extra.entry(k).or_default().data.perso = e.perso.clone();
         }
     }
 
@@ -760,9 +910,8 @@ impl BaseDb {
                 None
             };
             if with_status
-                && (!r.prov.is_empty() || !r.review.is_empty())
+                && (!r.prov.is_empty() || !r.review.is_empty() || !r.data.is_empty())
                 && r.formid != 0
-                && !r.edid.is_empty()
             {
                 self.exact_extra.insert(
                     (
@@ -772,7 +921,11 @@ impl BaseDb {
                         r.edid.to_lowercase(),
                         r.source.clone(),
                     ),
-                    (r.prov.clone(), r.review.clone()),
+                    RowExtra {
+                        prov: r.prov.clone(),
+                        review: r.review.clone(),
+                        data: r.data.clone(),
+                    },
                 );
             }
             self.add_row(r.rec, r.field, r.formid, r.edid, r.source, r.trans, st);
@@ -865,7 +1018,9 @@ impl BaseDb {
         if is_ximdb(path) {
             db.add_ximdb(read_ximdb(path)?, true);
         } else if has_base_ext(path) {
-            db.add_memory(&tm::load(path).ok()?);
+            let tm = tm::load(path).ok()?;
+            db.add_memory(&tm);
+            db.add_perso(&tm);
         } else {
             return None;
         }
@@ -1002,7 +1157,7 @@ impl BaseDb {
                 continue;
             }
             // Exact tier (only when the line itself carries the strong indicators).
-            if e.formid != 0 && !e.edid.is_empty() {
+            if e.formid != 0 {
                 let k = (
                     e.rec_sig.clone(),
                     e.field_sig.clone(),
@@ -1035,7 +1190,14 @@ impl BaseDb {
                         n += 1;
                         continue;
                     }
-                    _ => {}
+                    _ => {
+                        // A line kept for its Perso, variants or tags alone
+                        // (format 5): they come back, the line stays to
+                        // translate.
+                        if let Some(x) = extra.filter(|x| !x.data.is_empty()) {
+                            x.data.put(e);
+                        }
+                    }
                 }
             }
             // Loose tier: record + field + source.
@@ -1111,12 +1273,15 @@ impl BaseDb {
 
 /// Give a line the provenance and the review stored with its row (the
 /// mod's own dictionary), or no provenance: the stack names the level.
-fn restore_extra(e: &mut TmEntry, extra: Option<&(String, String)>) {
+fn restore_extra(e: &mut TmEntry, extra: Option<&RowExtra>) {
     match extra {
-        Some((p, r)) => {
-            e.prov = p.clone();
-            if !r.is_empty() {
-                e.review = r.clone();
+        Some(x) => {
+            e.prov = x.prov.clone();
+            if !x.review.is_empty() {
+                e.review = x.review.clone();
+            }
+            if !x.data.is_empty() {
+                x.data.put(e);
             }
         }
         None => e.prov.clear(),
@@ -1283,6 +1448,27 @@ pub struct HeaderExtra {
     /// The learned local exclusion rules and the rules off (B-18).
     pub rules: Option<Vec<crate::exclusions::Rule>>,
     pub rules_off: Option<Vec<String>>,
+    /// The variants declared and the name of the common translation (B-27),
+    /// the tags declared (B-24): format 5.
+    pub variants: Option<Vec<crate::tm::VariantDecl>>,
+    pub common: Option<String>,
+    pub tags: Option<Vec<crate::tm::TagDecl>>,
+}
+
+impl HeaderExtra {
+    /// The variants and tags declared (format 5) into the document's
+    /// metadata, as the opening takes them back.
+    pub fn declared_into(&self, meta: &mut crate::tm::TmMeta) {
+        if let Some(v) = &self.variants {
+            meta.variants = v.clone();
+        }
+        if let Some(c) = &self.common {
+            meta.common = c.clone();
+        }
+        if let Some(t) = &self.tags {
+            meta.tags = t.clone();
+        }
+    }
 }
 
 /// Write a mod's dictionary with its identity and its settings.
@@ -1308,6 +1494,9 @@ pub fn write_ximdb_with(
         enc_in: extra.enc_in.clone().filter(|s| !s.is_empty()),
         enc_out: extra.enc_out.clone().filter(|s| !s.is_empty()),
         vmad: extra.vmad.filter(|v| *v),
+        variants: extra.variants.clone().unwrap_or_default(),
+        common: extra.common.clone().unwrap_or_default(),
+        tags: extra.tags.clone().unwrap_or_default(),
         rules: extra.rules.clone().unwrap_or_default(),
         rules_off: extra.rules_off.clone().unwrap_or_default(),
         e: rows,
@@ -1366,7 +1555,18 @@ pub fn peek_extra(path: &Path) -> HeaderExtra {
         vmad: head_value(&head, "vmad").map(|r| r.starts_with("true")),
         rules: list(&head, "rules"),
         rules_off: list(&head, "rulesOff"),
+        variants: list(&head, "variants"),
+        common: string("common"),
+        tags: list(&head, "tags"),
     }
+}
+
+/// The format of a `.ximdb` (`v` of its header); `None` when unreadable.
+pub fn peek_format(path: &Path) -> Option<u32> {
+    let head = peek_head(path)?;
+    let rest = head_value(&head, "v")?;
+    let mut it = serde_json::Deserializer::from_str(rest).into_iter::<u32>();
+    it.next()?.ok()
 }
 
 /// A list of the header (B-18), read with serde from its first byte.
@@ -1632,6 +1832,8 @@ pub fn ximdb_to_tm(path: &Path) -> Result<TranslationMemory, String> {
                 review: r.review,
                 ..Default::default()
             };
+            // Perso, variants and tags (format 5) go with the line.
+            r.data.put(&mut e);
             match r.status.as_deref().and_then(Status::from_key) {
                 Some(st) => status::set(&mut e, st),
                 None => e.set_translated_flags(true),
@@ -1667,6 +1869,9 @@ pub fn write_ximdb(rows: Vec<BaseRow>, lang: &str, out: &Path) -> Result<usize, 
         enc_in: None,
         enc_out: None,
         vmad: None,
+        variants: Vec::new(),
+        common: String::new(),
+        tags: Vec::new(),
         rules: Vec::new(),
         rules_off: Vec::new(),
         e: rows,
@@ -1698,7 +1903,12 @@ pub fn write_ximdb_rotating(
 /// Convert a `.ximdb` to an EET/SST file (format chosen from the `out`
 /// extension). Returns the number of entries written.
 pub fn export_ximdb(input: &Path, out: &Path) -> Result<usize, String> {
-    let mem = ximdb_to_tm(input)?;
+    let mut mem = ximdb_to_tm(input)?;
+    // An exported dictionary is a shared one: no Perso, variant nor tag
+    // (B-26, R-B26-04).
+    for e in mem.entries.iter_mut() {
+        crate::tm::LineData::default().put(e);
+    }
     let n = mem.entries.len();
     tm::save(&mem, out)
         .map_err(|e| crate::l10n!("err-write-path", path = out.display(), error = e))?;
@@ -1744,6 +1954,9 @@ mod tests {
             enc_in: None,
             enc_out: None,
             vmad: None,
+            variants: Vec::new(),
+            common: String::new(),
+            tags: Vec::new(),
             rules: Vec::new(),
             rules_off: Vec::new(),
             o: Vec::new(),
@@ -2047,7 +2260,7 @@ mod tests {
         let v2 = dir.join("v2.ximdb");
         assert_eq!(write_ximdb(rows.clone(), "fra", &v2).unwrap(), 2);
         let text = std::fs::read_to_string(&v2).unwrap();
-        assert!(text.starts_with(r#"{"v":4,"lang":"fra""#), "{text}");
+        assert!(text.starts_with(r#"{"v":5,"lang":"fra""#), "{text}");
         assert!(text.contains(r#""Une note","pending"]"#), "{text}");
         assert!(text.contains(r#""Chapeau"]"#), "{text}");
         assert_eq!(peek_ximdb_lang(&v2).as_deref(), Some("fra"));
@@ -2072,7 +2285,7 @@ mod tests {
 
     /// T-B09-03 / T-B09-05: format 4 carries the provenance and the review
     /// of the mod's own rows; they come back with the line; a format 2 file
-    /// still reads, and the next write is format 4.
+    /// still reads, and the next write is the current format.
     #[test]
     fn ximdb_v4_keeps_provenance_and_review() {
         let dir = std::env::temp_dir().join(format!("ximod-ximdb-v4-{}", std::process::id()));
@@ -2121,7 +2334,152 @@ mod tests {
         let back = read_ximdb(&v2).unwrap();
         assert_eq!(back.e[0].status.as_deref(), Some("pending"));
         write_ximdb(back.e, "fra", &v2).unwrap();
-        assert_eq!(read_ximdb(&v2).unwrap().v, 4);
+        assert_eq!(read_ximdb(&v2).unwrap().v, XIMDB_FORMAT);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// T-F5-01 / T-F5-02 (D-98, D-126): format 5 carries Perso, the
+    /// variants, those to review and the tags of the mod's own rows, and the
+    /// header the declarations; all come back; a shared base never has them;
+    /// the reader of format 4 (0.5.1) reads the file.
+    #[test]
+    fn ximdb_v5_keeps_variants_perso_and_tags() {
+        let dir = std::env::temp_dir().join(format!("ximod-ximdb-v5-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut e = entry(
+            "INFO",
+            "NAM1",
+            5,
+            "Cube_ImReady",
+            "I'm ready.",
+            "Je suis prêt.",
+        );
+        status::set(&mut e, Status::Validated);
+        e.variants.insert("Nora".into(), "Je suis prête.".into());
+        e.perso = "Paré.".into();
+        e.perso_on = true;
+        e.variants_stale = vec!["Nora".into()];
+        e.tags = vec!["à relire".into(), "@pending".into()];
+        let row = BaseRow::from_entry(&e, true);
+        let p = dir.join("v5.ximdb");
+        let extra = HeaderExtra {
+            variants: Some(vec![crate::tm::VariantDecl {
+                name: "Nora".into(),
+                dir: "Nora".into(),
+            }]),
+            common: Some("Nate".into()),
+            tags: Some(vec![crate::tm::TagDecl {
+                name: "à relire".into(),
+                color: "#dce8fa".into(),
+            }]),
+            ..Default::default()
+        };
+        write_ximdb_with(vec![row.clone()], Vec::new(), "fra", &p, 0, None, &extra).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.starts_with(r#"{"v":5,"#), "{text}");
+        assert!(
+            text.contains(r#""validated",{"q":"Paré.","s":["Nora"],"t":["à relire","@pending"],"u":true,"v":{"Nora":"Je suis prête."}}]"#),
+            "{text}"
+        );
+        assert_eq!(read_ximdb(&p).unwrap().e, vec![row]);
+        assert_eq!(peek_format(&p), Some(5));
+        let head = peek_extra(&p);
+        assert_eq!(head.common.as_deref(), Some("Nate"));
+        assert_eq!(head.variants.unwrap()[0].dir, "Nora");
+        assert_eq!(head.tags.unwrap()[0].color, "#dce8fa");
+        // A shared base never carries them.
+        assert!(BaseRow::from_entry(&e, false).data.is_empty());
+        // Reopened through the mod's dictionary: all back.
+        let db = BaseDb::from_file(&p).unwrap();
+        let mut tm = mem(vec![entry(
+            "INFO",
+            "NAM1",
+            5,
+            "Cube_ImReady",
+            "I'm ready.",
+            "",
+        )]);
+        assert_eq!(db.auto_translate(&mut tm), 1);
+        assert_eq!(
+            crate::tm::LineData::of(&tm.entries[0]),
+            crate::tm::LineData::of(&e)
+        );
+        // As a document too.
+        let m = ximdb_to_tm(&p).unwrap();
+        assert_eq!(m.entries[0].variants["Nora"], "Je suis prête.");
+        // The reader of format 4 (0.5.1): the eighth element read for `p`
+        // and `r` only, the rest of the object and the header ignored.
+        #[derive(serde::Deserialize)]
+        struct OldFile {
+            v: u32,
+            e: Vec<Vec<serde_json::Value>>,
+        }
+        let old: OldFile = serde_json::from_str(&text).unwrap();
+        assert_eq!(old.v, 5);
+        assert_eq!(old.e[0][5], "Je suis prêt.");
+        assert_eq!(old.e[0][6], "validated");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// T-B26-01 / 04 (R-B26-04, R-B26-05): a shared base never brings
+    /// Perso; an EET file applied by itself gives its PERSO, not used; an
+    /// exported dictionary has none.
+    #[test]
+    fn perso_stays_out_of_the_shared_dictionaries() {
+        let dir = std::env::temp_dir().join(format!("ximod-perso-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mods")).unwrap();
+        let mut e = entry(
+            "INFO",
+            "NAM1",
+            5,
+            "Cube_Right",
+            "You're right.",
+            "Vous avez raison.",
+        );
+        status::set(&mut e, Status::Validated);
+        e.perso = "T'as raison.".into();
+        e.perso_on = true;
+        // The mod's own dictionary keeps it…
+        let own = dir.join("mods").join("Mod_ENG-FRA.ximdb");
+        write_ximdb(vec![BaseRow::from_entry(&e, true)], "fra", &own).unwrap();
+        // …but read as a shared base, among others, it brings the
+        // translation alone.
+        let shared = BaseDb::scan(&[dir.join("mods")], "fra");
+        let mut tm = mem(vec![entry(
+            "INFO",
+            "NAM1",
+            5,
+            "Cube_Right",
+            "You're right.",
+            "",
+        )]);
+        shared.auto_translate(&mut tm);
+        assert_eq!(tm.entries[0].trans, "Vous avez raison.");
+        assert!(tm.entries[0].perso.is_empty() && !tm.entries[0].perso_on);
+        // Exported to EET: no PERSO.
+        let eet = dir.join("Mod.eet");
+        export_ximdb(&own, &eet).unwrap();
+        let back = tm::load(&eet).unwrap();
+        assert_eq!(back.entries[0].trans, "Vous avez raison.");
+        assert!(back.entries[0].perso.is_empty());
+        // An EET with a PERSO, applied by itself: the Perso comes, not used.
+        let mut with = mem(vec![e.clone()]);
+        with.entries[0].perso_on = false;
+        let eet2 = dir.join("Mod_perso.eet");
+        tm::save(&with, &eet2).unwrap();
+        let db = BaseDb::from_file(&eet2).unwrap();
+        let mut tm = mem(vec![entry(
+            "INFO",
+            "NAM1",
+            5,
+            "Cube_Right",
+            "You're right.",
+            "",
+        )]);
+        db.auto_translate(&mut tm);
+        assert_eq!(tm.entries[0].perso, "T'as raison.");
+        assert!(!tm.entries[0].perso_on);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

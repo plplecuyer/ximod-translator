@@ -99,6 +99,7 @@ fn statuses_and_records_in_json() {
         u: false,
         rb: None,
         ra: None,
+        var: None,
     };
     let other = all
         .iter()

@@ -220,11 +220,8 @@ impl XimodApp {
                 if changes.is_empty() {
                     continue;
                 }
-                doc.undo.push(Op {
-                    kind: ev.kind,
-                    label_arg: ev.label_arg.clone(),
-                    changes,
-                });
+                doc.undo
+                    .push(Op::new(ev.kind, ev.label_arg.clone(), changes));
                 trail.push(s.serial);
             }
         }

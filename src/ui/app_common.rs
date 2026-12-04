@@ -3,6 +3,7 @@
 //! the dictionaries — and the propagation dialog (A-12) extended to the
 //! other open files.
 
+use crate::ui::rtl;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -305,16 +306,19 @@ impl XimodApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 if shown.is_empty() {
-                    ui.label(egui::RichText::new(self.i18n.t("common-none")).weak());
+                    ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("common-none"))).weak());
                 } else {
                     if self.common_count() > shown.len() {
                         ui.label(
-                            egui::RichText::new(self.i18n.t_args(
-                                "common-limit",
-                                &[
-                                    ("n", &shown.len().to_string()),
-                                    ("total", &self.common_count().to_string()),
-                                ],
+                            egui::RichText::new(rtl::v(
+                                ui,
+                                self.i18n.t_args(
+                                    "common-limit",
+                                    &[
+                                        ("n", &shown.len().to_string()),
+                                        ("total", &self.common_count().to_string()),
+                                    ],
+                                ),
                             ))
                             .weak()
                             .small(),
@@ -340,7 +344,7 @@ impl XimodApp {
                         .header(row_h, |mut h| {
                             for t in &headers {
                                 h.col(|ui| {
-                                    ui.label(egui::RichText::new(t).strong().small());
+                                    ui.label(egui::RichText::new(rtl::v(ui, t)).strong().small());
                                 });
                             }
                         })
@@ -360,46 +364,60 @@ impl XimodApp {
                                         2.0,
                                         egui::Color32::from_rgb(r, g, b),
                                     );
-                                    resp.on_hover_text(&legends[s.st.index()]);
+                                    resp.on_hover_text(rtl::tip(&legends[s.st.index()]));
                                 });
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(&s.file).weak())
-                                            .truncate()
-                                            .selectable(false),
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, &s.file)).weak(),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
                                     )
-                                    .on_hover_text(&s.file);
+                                    .on_hover_text(rtl::tip(&s.file));
                                 });
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(&s.rec).monospace())
-                                            .truncate()
-                                            .selectable(false),
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, &s.rec)).monospace(),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
                                     );
                                 });
                                 row.col(|ui| {
-                                    ui.add(egui::Label::new(&s.edid).truncate().selectable(false))
-                                        .on_hover_text(&s.edid);
+                                    ui.add(
+                                        egui::Label::new(rtl::v(ui, &s.edid))
+                                            .truncate()
+                                            .selectable(false),
+                                    )
+                                    .on_hover_text(rtl::tip(&s.edid));
                                 });
                                 row.col(|ui| {
                                     // Another translation in blue, the same in
                                     // grey (R-C04-02, the colours of A-17).
                                     let text = ew_line(&s.trans);
                                     let rt = if s.trans == current {
-                                        egui::RichText::new(text).weak()
+                                        egui::RichText::new(rtl::t(text)).weak()
                                     } else {
-                                        egui::RichText::new(text).color(differ_c)
+                                        egui::RichText::new(rtl::t(text)).color(differ_c)
                                     };
-                                    ui.add(egui::Label::new(rt).truncate().selectable(false))
-                                        .on_hover_text(&s.trans);
-                                });
-                                row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(&s.prov).small())
+                                        egui::Label::new(rtl::v(ui, rt))
                                             .truncate()
                                             .selectable(false),
                                     )
-                                    .on_hover_text(&s.prov);
+                                    .on_hover_text(rtl::tip(&s.trans));
+                                });
+                                row.col(|ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, &s.prov)).small(),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
+                                    )
+                                    .on_hover_text(rtl::tip(&s.prov));
                                 });
                                 let resp = row.response();
                                 if resp.double_clicked() {
@@ -416,49 +434,55 @@ impl XimodApp {
                     let title =
                         self.i18n
                             .t_arg("common-dicts", "n", &self.common.pairs_total.to_string());
-                    egui::CollapsingHeader::new(egui::RichText::new(title).small().strong())
-                        .id_salt("ximod-common-dicts")
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            for (pi, c) in self.common.pairs.iter().enumerate() {
-                                let row = ui.horizontal(|ui| {
-                                    let dicts: Vec<String> = c
-                                        .dicts
-                                        .iter()
-                                        .map(|(f, _, k)| {
-                                            let times = self.i18n.t_arg(
-                                                "vocab-candidate-count",
-                                                "n",
-                                                &k.to_string(),
-                                            );
-                                            self.i18n.paren(&crate::dict_stack::stem_of(f), &times)
-                                        })
-                                        .collect();
-                                    let rt = egui::RichText::new(ew_line(&c.trans));
-                                    let rt = if c.trans.trim() == current.trim() {
-                                        rt.weak()
-                                    } else {
-                                        rt.color(differ_c.gamma_multiply(0.75))
-                                    };
-                                    if ui
-                                        .add(
-                                            egui::Label::new(rt)
-                                                .truncate()
-                                                .selectable(false)
-                                                .sense(egui::Sense::click()),
-                                        )
-                                        .on_hover_text(&c.trans)
-                                        .clicked()
-                                    {
-                                        picked = Some(Pick::Pair(pi));
-                                    }
-                                    ui.label(egui::RichText::new(dicts.join(" · ")).weak().small());
-                                });
-                                if cur_pick == Some(Pick::Pair(pi)) {
-                                    Self::mark_picked_row(ui, row.response.rect);
+                    egui::CollapsingHeader::new(
+                        egui::RichText::new(rtl::t(title)).small().strong(),
+                    )
+                    .id_salt("ximod-common-dicts")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        for (pi, c) in self.common.pairs.iter().enumerate() {
+                            let row = ui.horizontal(|ui| {
+                                let dicts: Vec<String> = c
+                                    .dicts
+                                    .iter()
+                                    .map(|(f, _, k)| {
+                                        let times = self.i18n.t_arg(
+                                            "vocab-candidate-count",
+                                            "n",
+                                            &k.to_string(),
+                                        );
+                                        self.i18n.paren(&crate::dict_stack::stem_of(f), &times)
+                                    })
+                                    .collect();
+                                let rt = egui::RichText::new(rtl::t(ew_line(&c.trans)));
+                                let rt = if c.trans.trim() == current.trim() {
+                                    rt.weak()
+                                } else {
+                                    rt.color(differ_c.gamma_multiply(0.75))
+                                };
+                                if ui
+                                    .add(
+                                        egui::Label::new(rtl::v(ui, rt))
+                                            .truncate()
+                                            .selectable(false)
+                                            .sense(egui::Sense::click()),
+                                    )
+                                    .on_hover_text(rtl::tip(&c.trans))
+                                    .clicked()
+                                {
+                                    picked = Some(Pick::Pair(pi));
                                 }
+                                ui.label(
+                                    egui::RichText::new(rtl::v(ui, dicts.join(" · ")))
+                                        .weak()
+                                        .small(),
+                                );
+                            });
+                            if cur_pick == Some(Pick::Pair(pi)) {
+                                Self::mark_picked_row(ui, row.response.rect);
                             }
-                        });
+                        }
+                    });
                 }
                 // « Différences caractère par caractère » (A-08, R-C04-02).
                 if let Some((_, diff)) = &self.common.diff {
@@ -504,13 +528,16 @@ impl XimodApp {
         // The summary and the actions (3).
         ui.add_space(2.0);
         ui.label(
-            egui::RichText::new(self.i18n.t_args(
-                "common-summary",
-                &[
-                    ("here", &self.common.here.to_string()),
-                    ("others", &self.common.others.to_string()),
-                    ("dicts", &self.common.pairs_total.to_string()),
-                ],
+            egui::RichText::new(rtl::v(
+                ui,
+                self.i18n.t_args(
+                    "common-summary",
+                    &[
+                        ("here", &self.common.here.to_string()),
+                        ("others", &self.common.others.to_string()),
+                        ("dicts", &self.common.pairs_total.to_string()),
+                    ],
+                ),
             ))
             .weak()
             .small(),
@@ -524,11 +551,11 @@ impl XimodApp {
                 .add_enabled(
                     !unused && !current.is_empty(),
                     egui::Button::new(
-                        egui::RichText::new(super::with_keys(
+                        egui::RichText::new(rtl::t(super::with_keys(
                             ui.ctx(),
                             &self.i18n,
                             self.i18n.t("common-apply"),
-                        ))
+                        )))
                         .strong(),
                     ),
                 )
@@ -539,7 +566,7 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     goto.is_some(),
-                    egui::Button::new(self.i18n.t("common-goto")),
+                    egui::Button::new(rtl::t(self.i18n.t("common-goto"))),
                 )
                 .clicked()
                 && let Some(r) = goto
@@ -547,7 +574,7 @@ impl XimodApp {
                 action = Some(CommonAction::GoTo(r.serial, r.idx));
             }
             ui.label(
-                egui::RichText::new(self.i18n.t("common-goto-hint"))
+                egui::RichText::new(rtl::v(ui, self.i18n.t("common-goto-hint")))
                     .weak()
                     .small(),
             );

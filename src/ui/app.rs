@@ -6,6 +6,7 @@
 //! viewports whose position and size are persisted to `Config.ini`.
 
 use crate::ui::keys::{TakeCmd as _, TakeShortcut as _};
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -58,6 +59,8 @@ mod app_matrices;
 mod app_online;
 #[path = "app_patterns.rs"]
 mod app_patterns;
+#[path = "app_perso.rs"]
+mod app_perso;
 #[path = "app_prepare.rs"]
 mod app_prepare;
 #[path = "app_profiles.rs"]
@@ -84,12 +87,16 @@ mod app_shortcuts;
 mod app_sort;
 #[path = "app_spell.rs"]
 mod app_spell;
+#[path = "app_tags.rs"]
+mod app_tags;
 #[path = "app_text.rs"]
 mod app_text;
 #[path = "app_transform.rs"]
 mod app_transform;
 #[path = "app_translation.rs"]
 mod app_translation;
+#[path = "app_variants.rs"]
+mod app_variants;
 #[path = "app_vmad.rs"]
 mod app_vmad;
 #[path = "compare_window.rs"]
@@ -148,7 +155,8 @@ fn status_pill(
         .inner_margin(egui::Margin::symmetric(6, 1))
         .show(ui, |ui| {
             ui.add(
-                egui::Label::new(egui::RichText::new(text).color(ink).strong()).selectable(false),
+                egui::Label::new(egui::RichText::new(rtl::v(ui, text)).color(ink).strong())
+                    .selectable(false),
             );
         });
     ui.interact(inner.response.rect, id, egui::Sense::click())
@@ -483,10 +491,13 @@ pub(crate) fn confirm_buttons(ui: &mut egui::Ui, primary: &str, cancel: &str) ->
     let mut p = false;
     let mut c = false;
     ui.horizontal(|ui| {
-        if ui.button(egui::RichText::new(primary).strong()).clicked() {
+        if ui
+            .button(egui::RichText::new(rtl::t(primary)).strong())
+            .clicked()
+        {
             p = true;
         }
-        if ui.button(cancel).clicked() {
+        if ui.button(rtl::t(cancel)).clicked() {
             c = true;
         }
     });
@@ -502,13 +513,13 @@ fn menu_item(
     enabled: bool,
     disabled_tip: &str,
 ) -> bool {
-    let mut btn = egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend);
+    let mut btn = egui::Button::new(rtl::t(label)).wrap_mode(egui::TextWrapMode::Extend);
     if let Some(sc) = shortcut {
-        btn = btn.shortcut_text(sc);
+        btn = btn.shortcut_text(rtl::t(sc));
     }
     let resp = ui.add_enabled(enabled, btn);
     let resp = if !enabled && !disabled_tip.is_empty() {
-        resp.on_disabled_hover_text(disabled_tip)
+        resp.on_disabled_hover_text(rtl::tip(disabled_tip))
     } else {
         resp
     };
@@ -598,6 +609,10 @@ struct EditSession {
     before: Vec<(usize, EntryState)>,
     /// The review of the line is edited (A-17), not its translation.
     review: bool,
+    /// Its Perso is edited (B-26).
+    perso: bool,
+    /// One of its variants is edited (B-27).
+    variant: Option<String>,
 }
 
 /// One misspelling found by the spell checker: which entry it is in and the
@@ -1042,6 +1057,11 @@ enum DictAction {
     ModUpdate,
     /// Comparer deux dictionnaires (D-07).
     Compare,
+    /// Charger dans une variante… (B-27).
+    LoadVariant,
+    /// Exporter par étiquette…, Reprendre un dictionnaire partiel… (B-24).
+    TagExport,
+    TagReturn,
 }
 
 /// A word index being built (B-01).
@@ -1337,6 +1357,21 @@ pub struct XimodApp {
     compare_win: compare_window::CompareWin,
     /// Fichier ▸ Charger dans la relecture… (A-17), while it is open.
     review_dlg: Option<app_review::ReviewDialog>,
+    /// Outils › Variantes du document… and Dictionnaires › Charger dans une
+    /// variante… (B-27).
+    variants_win: Option<app_variants::VariantsWin>,
+    variant_load: Option<app_variants::VariantLoad>,
+    /// The windows of the tags (B-24).
+    tags_ui: app_tags::TagsUi,
+    /// The tag typed in the edit window (B-24).
+    tags_ui_edit_add: String,
+    /// « Variante : » of the filter bar (B-27).
+    filter_variant: crate::variants::VariantFilter,
+    /// « Étiquettes » of the filter bar (B-24).
+    filter_tags: crate::line_tags::TagFilter,
+    /// The outputs ticked in the export dialog: the common translation,
+    /// then each variant (B-27).
+    export_outputs: Vec<bool>,
     /// Log the frames slower than this many milliseconds
     /// (`XIMOD_FRAME_LOG=<ms>`, 100 for an empty value); 0 logs nothing.
     frame_log: u128,
@@ -1452,6 +1487,8 @@ pub struct XimodApp {
     filter_ambiguous: bool,
     /// « Provenance : » of the filter bar (B-09).
     filter_prov: crate::provenance::ProvFilter,
+    /// « Perso : » of the filter bar (B-26).
+    filter_perso: crate::perso::PersoFilter,
     /// ≠ : only the lines whose review differs from the translation (A-17).
     filter_review_diff: bool,
     /// « = source » / « ≠ source » of the filter bar (A-21).
@@ -1715,6 +1752,11 @@ impl XimodApp {
             &config.online.openai_model,
         );
         let mut i18n = I18n::new();
+        // The messages of the application are displayed (R-AR-02).
+        i18n.set_display_marks(true);
+        // The interface in visual order (B.5): fonts measured through the
+        // context.
+        crate::ui::rtl::install(&cc.egui_ctx);
         // The shared FOMOD crate signs its XML with this application and
         // keeps its translation memory in the configuration folder (F-03).
         ximod_fomod::set_tool(crate::APP_NAME, env!("CARGO_PKG_VERSION"), "");
@@ -1936,6 +1978,13 @@ impl XimodApp {
             scan_win: Default::default(),
             compare_win: Default::default(),
             review_dlg: None,
+            variants_win: None,
+            variant_load: None,
+            tags_ui: Default::default(),
+            tags_ui_edit_add: String::new(),
+            filter_variant: crate::variants::VariantFilter::All,
+            filter_tags: crate::line_tags::TagFilter::default(),
+            export_outputs: Vec::new(),
             frame_log: std::env::var("XIMOD_FRAME_LOG")
                 .ok()
                 .map(|v| v.trim().parse().unwrap_or(100))
@@ -2003,6 +2052,7 @@ impl XimodApp {
             filter_anomalies: false,
             filter_ambiguous: false,
             filter_prov: crate::provenance::ProvFilter::All,
+            filter_perso: crate::perso::PersoFilter::All,
             filter_review_diff: false,
             filter_same: None,
             filter_columns: Default::default(),
@@ -2167,6 +2217,7 @@ impl XimodApp {
             // Transformer ▸ (A-13): the selection or the line of the cursor.
             let labels = self.transform_labels(ui.ctx());
             let mut transform_pick = None;
+            let mut perso_pick = None;
             // A sub-menu of its own (menus.rs): closed when another entry
             // is hovered, on the left when the right lacks room.
             crate::ui::menus::submenu(
@@ -2175,12 +2226,45 @@ impl XimodApp {
                 self.i18n.t("menu-transform"),
                 |ui| {
                     transform_pick = self.transform_menu(ui, &labels);
+                    // Perso (B-26, R-B26-02): on the selection too.
+                    ui.separator();
+                    if ui.button(rtl::t(self.i18n.t("perso-use"))).clicked() {
+                        perso_pick = Some(app_perso::PersoCmd::Use);
+                        ui.close();
+                    }
+                    if ui.button(rtl::t(self.i18n.t("perso-cancel"))).clicked() {
+                        perso_pick = Some(app_perso::PersoCmd::Cancel);
+                        ui.close();
+                    }
                 },
             );
             if let Some(cmd) = transform_pick {
                 let lines = self.selection.targets();
                 self.open_transform(cmd, lines);
                 ui.close();
+            }
+            if let Some(cmd) = perso_pick {
+                let lines = self.selection.targets();
+                self.perso_command(cmd, &lines);
+                ui.close();
+            }
+            // Variantes du document… (B-27).
+            if menu_item(ui, &self.i18n.t("menu-variants"), None, has_doc, "") {
+                self.open_variants_window();
+            }
+            // Étiquettes du document… (B-24).
+            if menu_item(
+                ui,
+                &self.i18n.t("menu-tags"),
+                Some(&cmd_text(
+                    ui.ctx(),
+                    crate::shortcuts::Cmd::TagsManage,
+                    &self.i18n,
+                )),
+                has_doc,
+                "",
+            ) {
+                self.open_tags_window();
             }
             // Concordance… (A-20), Ctrl+K.
             if menu_item(
@@ -2247,7 +2331,7 @@ impl XimodApp {
                     "    ".to_string()
                 };
                 let label = format!("{mark}{}", self.i18n.t(tool.key()));
-                if ui.button(label).clicked() {
+                if ui.button(rtl::t(label)).clicked() {
                     if open {
                         self.tool_open[tool.idx()] = false;
                     } else {
@@ -2267,8 +2351,8 @@ impl XimodApp {
                     "    ".to_string()
                 };
                 if ui
-                    .button(format!("{mark}{}", self.i18n.t("fomod-menu")))
-                    .on_hover_text(self.i18n.t("fomod-menu-tip"))
+                    .button(rtl::t(format!("{mark}{}", self.i18n.t("fomod-menu"))))
+                    .on_hover_text(rtl::tip(self.i18n.t("fomod-menu-tip")))
                     .clicked()
                 {
                     // Already open: brought to the front (its own close asks
@@ -2284,8 +2368,8 @@ impl XimodApp {
                     "    ".to_string()
                 };
                 if ui
-                    .button(format!("{mark}{}", self.i18n.t("pack-menu")))
-                    .on_hover_text(self.i18n.t("pack-menu-tip"))
+                    .button(rtl::t(format!("{mark}{}", self.i18n.t("pack-menu"))))
+                    .on_hover_text(rtl::tip(self.i18n.t("pack-menu-tip")))
                     .clicked()
                 {
                     if open {
@@ -2307,7 +2391,7 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         !self.docs.is_empty(),
-                        egui::Button::new(format!("{mark}{}", self.i18n.t("menu-history"))),
+                        egui::Button::new(rtl::t(format!("{mark}{}", self.i18n.t("menu-history")))),
                     )
                     .clicked()
                 {
@@ -2330,7 +2414,7 @@ impl XimodApp {
                     "    ".to_string()
                 };
                 if ui
-                    .button(format!("{mark}{}", self.i18n.t("fields-menu")))
+                    .button(rtl::t(format!("{mark}{}", self.i18n.t("fields-menu"))))
                     .clicked()
                 {
                     if open {
@@ -2348,7 +2432,7 @@ impl XimodApp {
                     "    ".to_string()
                 };
                 if ui
-                    .button(format!("{mark}{}", self.i18n.t("formats-menu")))
+                    .button(rtl::t(format!("{mark}{}", self.i18n.t("formats-menu"))))
                     .clicked()
                 {
                     if open {
@@ -2366,7 +2450,7 @@ impl XimodApp {
                     "    ".to_string()
                 };
                 if ui
-                    .button(format!("{mark}{}", self.i18n.t("matrices-menu")))
+                    .button(rtl::t(format!("{mark}{}", self.i18n.t("matrices-menu"))))
                     .clicked()
                 {
                     self.open_matrices_window();
@@ -2379,7 +2463,7 @@ impl XimodApp {
                     "    ".to_string()
                 };
                 if ui
-                    .button(format!("{mark}{}", self.i18n.t("assist-menu")))
+                    .button(rtl::t(format!("{mark}{}", self.i18n.t("assist-menu"))))
                     .clicked()
                 {
                     self.open_assist_window();
@@ -2393,7 +2477,7 @@ impl XimodApp {
                 "    ".to_string()
             };
             if ui
-                .button(format!("{mark}{}", self.i18n.t("menu-rules")))
+                .button(rtl::t(format!("{mark}{}", self.i18n.t("menu-rules"))))
                 .clicked()
             {
                 self.open_rules_window(app_rules::RulesTab::Active);
@@ -2406,7 +2490,7 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         self.scripts_available(),
-                        egui::Button::new(self.i18n.t("menu-scripts-window")),
+                        egui::Button::new(rtl::t(self.i18n.t("menu-scripts-window"))),
                     )
                     .clicked()
                 {
@@ -2419,16 +2503,19 @@ impl XimodApp {
                 let resp = ui
                     .add_enabled(
                         state.is_some(),
-                        egui::Checkbox::new(&mut on, self.i18n.t("menu-vmad-enable")),
+                        egui::Checkbox::new(&mut on, rtl::t(self.i18n.t("menu-vmad-enable"))),
                     )
-                    .on_hover_text(self.i18n.t("menu-vmad-enable-tip"))
-                    .on_disabled_hover_text(self.i18n.t("menu-vmad-none"));
+                    .on_hover_text(rtl::tip(self.i18n.t("menu-vmad-enable-tip")))
+                    .on_disabled_hover_text(rtl::tip(self.i18n.t("menu-vmad-none")));
                 if resp.changed() {
                     self.vmad_switch(on);
                     crate::ui::menus::close(ui);
                 }
                 ui.separator();
-                if ui.button(self.i18n.t("menu-scripts-rules")).clicked() {
+                if ui
+                    .button(rtl::t(self.i18n.t("menu-scripts-rules")))
+                    .clicked()
+                {
                     self.open_rules_window(app_rules::RulesTab::Editor);
                     crate::ui::menus::close(ui);
                 }
@@ -2443,8 +2530,11 @@ impl XimodApp {
                     "    ".to_string()
                 };
                 if ui
-                    .button(format!("{mark}{}", self.i18n.t("menu-translate-ui")))
-                    .on_hover_text(self.i18n.t("menu-translate-ui-tip"))
+                    .button(rtl::t(format!(
+                        "{mark}{}",
+                        self.i18n.t("menu-translate-ui")
+                    )))
+                    .on_hover_text(rtl::tip(self.i18n.t("menu-translate-ui-tip")))
                     .clicked()
                 {
                     self.open_translation_editor();
@@ -2791,7 +2881,7 @@ impl XimodApp {
                         Tool::Swf => self.swf_tool.menu_contents(ui, vctx),
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.weak(title.as_str());
+                        ui.weak(rtl::v(ui, title.as_str()));
                     });
                 });
             });
@@ -2865,7 +2955,7 @@ impl XimodApp {
 
     /// A small button showing an icon of the Phosphor font.
     fn icon_button(ui: &mut egui::Ui, icon: &str) -> egui::Response {
-        ui.button(icon)
+        ui.button(rtl::t(icon))
     }
 
     fn active_doc(&self) -> Option<&Doc> {
@@ -3126,6 +3216,7 @@ impl XimodApp {
             let stack_line = match stack {
                 Some(stack) => {
                     let mut origins = Vec::new();
+                    let names = Self::variant_names(&doc.tm.meta);
                     let report = record(
                         &mut doc.undo,
                         &mut doc.tm.entries,
@@ -3134,7 +3225,7 @@ impl XimodApp {
                         |es| {
                             Self::vmad_release(es);
                             plan.release(es);
-                            let r = stack.auto_translate_entries(es, &mut origins);
+                            let r = stack.auto_translate_declared(es, &mut origins, &names);
                             plan.lay(es);
                             Self::vmad_lay(es, vmad_on);
                             r
@@ -3151,6 +3242,9 @@ impl XimodApp {
                     self.i18n.t("dict-stack-no-target")
                 }
             };
+            // The tags the lines have that the document does not declare
+            // (a pivot, a returned dictionary): declared (B-24).
+            crate::line_tags::sync_decls(&mut doc.tm.meta, &doc.tm.entries);
             doc.mark_saved();
             // The pre-filling of the opening is not a change of the work:
             // no history entry (A-18).
@@ -3350,6 +3444,7 @@ impl XimodApp {
             Ok(note) => note,
             Err(()) => return,
         };
+        self.header_on_target(idx);
         self.restack_doc(idx);
         if let Some(note) = note {
             self.status = self.i18n.dash(&self.status, &note);
@@ -3395,14 +3490,16 @@ impl XimodApp {
         let vmad_on = doc.tm.meta.vmad;
         let mut origins = Vec::new();
         let label = label.or_else(|| Some(stack.label(&self.i18n)));
+        let names = Self::variant_names(&doc.tm.meta);
         let report = record(&mut doc.undo, &mut doc.tm.entries, kind, label, |es| {
             Self::vmad_release(es);
             plan.release(es);
-            let r = stack.auto_translate_entries(es, &mut origins);
+            let r = stack.auto_translate_declared(es, &mut origins, &names);
             plan.lay(es);
             Self::vmad_lay(es, vmad_on);
             r
         });
+        crate::line_tags::sync_decls(&mut doc.tm.meta, &doc.tm.entries);
         let mut line = stack.status_line(&self.i18n, &report);
         self.journal_stack(idx, &report);
         self.prep_note_stack(idx);
@@ -3559,7 +3656,7 @@ impl XimodApp {
         let oui = self.i18n.t("btn-yes");
         let annuler = self.i18n.t("btn-cancel");
         let mut choice: Option<bool> = None;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -3567,7 +3664,7 @@ impl XimodApp {
             .show(ctx, |ui| {
                 ui.set_max_width(460.0);
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(msg).wrap_mode(egui::TextWrapMode::Wrap));
+                ui.add(egui::Label::new(rtl::v(ui, msg)).wrap_mode(egui::TextWrapMode::Wrap));
                 ui.add_space(12.0);
                 let (p, c) = confirm_buttons(ui, &oui, &annuler);
                 if p {
@@ -3771,7 +3868,7 @@ impl XimodApp {
         let ignore = self.i18n.t("btn-ignore");
         let resume = self.i18n.t("btn-resume");
         let mut choice: Option<bool> = None;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -3780,42 +3877,46 @@ impl XimodApp {
             .show(ctx, |ui| {
                 ui.set_width(540.0);
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(&intro).wrap_mode(egui::TextWrapMode::Wrap));
+                ui.add(egui::Label::new(rtl::v(ui, &intro)).wrap_mode(egui::TextWrapMode::Wrap));
                 ui.add_space(6.0);
                 egui::Grid::new("resume_rows")
                     .striped(true)
                     .num_columns(3)
                     .min_col_width(120.0)
                     .show(ui, |ui| {
-                        ui.strong(&col_file);
-                        ui.strong(&col_saved);
-                        ui.strong(&col_lines);
+                        ui.strong(rtl::v(ui, &col_file));
+                        ui.strong(rtl::v(ui, &col_saved));
+                        ui.strong(rtl::v(ui, &col_lines));
                         ui.end_row();
                         for (file, saved, lines, exists) in &rows {
                             if *exists {
-                                ui.label(file);
+                                ui.label(rtl::v(ui, file));
                             } else {
                                 ui.label(
-                                    egui::RichText::new(self.i18n.dash(file, &missing)).weak(),
+                                    egui::RichText::new(rtl::v(ui, self.i18n.dash(file, &missing)))
+                                        .weak(),
                                 );
                             }
-                            ui.label(saved);
-                            ui.label(lines);
+                            ui.label(rtl::v(ui, saved));
+                            ui.label(rtl::v(ui, lines));
                             ui.end_row();
                         }
                     });
                 ui.add_space(8.0);
                 ui.add(
-                    egui::Label::new(egui::RichText::new(&hint).weak())
+                    egui::Label::new(egui::RichText::new(rtl::v(ui, &hint)).weak())
                         .wrap_mode(egui::TextWrapMode::Wrap),
                 );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(egui::RichText::new(&resume).strong()).clicked() {
+                        if ui
+                            .button(egui::RichText::new(rtl::t(&resume)).strong())
+                            .clicked()
+                        {
                             choice = Some(true);
                         }
-                        if ui.button(&ignore).clicked() {
+                        if ui.button(rtl::t(&ignore)).clicked() {
                             choice = Some(false);
                         }
                     });
@@ -4136,6 +4237,9 @@ impl XimodApp {
             _ => {}
         }
         self.pending_export = Some((crate::export::ExportPolicy::validated_only(), true));
+        // Every output ticked at the opening (B-27).
+        let n = self.active_doc().map_or(0, |d| d.tm.meta.variants.len());
+        self.export_outputs = vec![true; 1 + n];
         self.export_enc_logged = false;
     }
 
@@ -4165,7 +4269,7 @@ impl XimodApp {
         let oui = self.i18n.t("btn-yes");
         let non = self.i18n.t("btn-no");
         let mut choice: Option<bool> = None;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -4173,7 +4277,7 @@ impl XimodApp {
             .show(ctx, |ui| {
                 ui.set_max_width(460.0);
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(msg).wrap_mode(egui::TextWrapMode::Wrap));
+                ui.add(egui::Label::new(rtl::v(ui, msg)).wrap_mode(egui::TextWrapMode::Wrap));
                 ui.add_space(8.0);
                 app_remember::remember_box(
                     ui,
@@ -4203,11 +4307,44 @@ impl XimodApp {
         let Some((mut policy, mut esl)) = self.pending_export else {
             return;
         };
+        let mut outputs = std::mem::take(&mut self.export_outputs);
         let Some(doc) = self.active_doc() else {
             self.pending_export = None;
             return;
         };
         let counts = policy.counts(&doc.tm);
+        let perso_lines = policy.perso_lines(&doc.tm);
+        // The outputs of a document with variants (B-27): label and folder.
+        let output_rows: Vec<(String, String)> = if doc.tm.meta.variants.is_empty() {
+            Vec::new()
+        } else {
+            let meta = &doc.tm.meta;
+            let base = std::path::Path::new("…");
+            // Unnamed, the common translation is called so; named
+            // (« Nate »), its name says which it is.
+            let common = if meta.common.trim().is_empty() {
+                self.i18n.t("variants-common-default")
+            } else {
+                self.i18n
+                    .t_arg("export-output-common", "name", meta.common.trim())
+            };
+            std::iter::once((
+                common,
+                crate::variants::output_dir(base, meta, None)
+                    .display()
+                    .to_string(),
+            ))
+            .chain(meta.variants.iter().map(|d| {
+                (
+                    d.name.clone(),
+                    crate::variants::output_dir(base, meta, Some(&d.name))
+                        .display()
+                        .to_string(),
+                )
+            }))
+            .collect()
+        };
+        outputs.resize(output_rows.len().max(1), true);
         let chinese = crate::text::zh::is_chinese(&doc.settings.target);
         let Some(mode) = self.active_settings().output else {
             self.pending_export = None;
@@ -4370,7 +4507,7 @@ impl XimodApp {
             title
         };
         let mut outcome = crate::ui::export_dialog::Outcome::Open;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -4390,6 +4527,9 @@ impl XimodApp {
                         encoding_bad: encoding_bad.as_deref(),
                         vmad_note: vmad_note.as_deref(),
                         chinese,
+                        perso_lines,
+                        outputs: (!output_rows.is_empty())
+                            .then_some((&output_rows[..], &mut outputs)),
                         ids: Some(crate::ui::export_dialog::IdsInfo {
                             preview: ids_preview.as_deref(),
                             count: ids_count.as_deref(),
@@ -4434,13 +4574,23 @@ impl XimodApp {
             // A debugging export is noted in the journal once its first
             // file is written (A-22): not when the save dialog is cancelled.
             self.debug_export = policy.ids.is_some().then_some(policy);
-            crate::tm::encoding::with_output(Some(out_page), || {
-                self.export_translation(frame, policy, counts, esl)
-            });
+            // A document with variants (B-27): one output per ticked one,
+            // in their folders; the common one alone otherwise.
+            let variants_ticked = output_rows.len() > 1 && outputs.iter().skip(1).any(|b| *b);
+            if variants_ticked {
+                crate::tm::encoding::with_output(Some(out_page), || {
+                    self.export_variants(frame, policy, &outputs, esl)
+                });
+            } else if outputs.first().copied().unwrap_or(true) {
+                crate::tm::encoding::with_output(Some(out_page), || {
+                    self.export_translation(frame, policy, counts, esl)
+                });
+            }
             self.debug_export = None;
         } else {
             self.pending_export = Some((policy, esl));
         }
+        self.export_outputs = outputs;
     }
 
     /// Second step of Fichier ▸ Exporter la traduction… : write the output of
@@ -4931,7 +5081,7 @@ impl XimodApp {
 
         egui::Panel::top("menu_bar").show(root, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button(self.i18n.t("menu-file"), |ui| {
+                ui.menu_button(rtl::t(self.i18n.t("menu-file")), |ui| {
                     fit_menu(ui);
                     // Opening, saving and the recent list need a game in the
                     // toolbar "Jeu" selector (it drives the dictionaries and the
@@ -5055,7 +5205,7 @@ impl XimodApp {
                     ui.separator();
                     let mut child_rect = None;
                     if !self.config.recent_files.is_empty() {
-                        let r = ui.menu_button(self.i18n.t("menu-recent"), |ui| {
+                        let r = ui.menu_button(rtl::t(self.i18n.t("menu-recent")), |ui| {
                             fit_menu(ui);
                             for path in &self.config.recent_files {
                                 let label = path
@@ -5063,7 +5213,7 @@ impl XimodApp {
                                     .and_then(|n| n.to_str())
                                     .unwrap_or("")
                                     .to_string();
-                                if ui.button(label).clicked() {
+                                if ui.button(rtl::t(label)).clicked() {
                                     recent_to_open = Some(path.clone());
                                     ui.close();
                                 }
@@ -5084,7 +5234,7 @@ impl XimodApp {
                     }
                     close_menu_if_pointer_left(ui, child_rect);
                 });
-                ui.menu_button(self.i18n.t("menu-options"), |ui| {
+                ui.menu_button(rtl::t(self.i18n.t("menu-options")), |ui| {
                     fit_menu(ui);
                     if menu_item(
                         ui,
@@ -5097,16 +5247,22 @@ impl XimodApp {
                         ui.close();
                     }
                     // Base pays / langues (E-11, D-84).
-                    if ui.button(self.i18n.t("menu-properties")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("menu-properties"))).clicked() {
                         self.open_props();
                         ui.close();
                     }
-                    if ui.button(self.i18n.t("menu-status-colors")).clicked() {
+                    if ui
+                        .button(rtl::t(self.i18n.t("menu-status-colors")))
+                        .clicked()
+                    {
                         self.show_status_colors = true;
                         self.status_colors_needs_center = true;
                         ui.close();
                     }
-                    if ui.button(self.i18n.t("menu-dictview-stripe")).clicked() {
+                    if ui
+                        .button(rtl::t(self.i18n.t("menu-dictview-stripe")))
+                        .clicked()
+                    {
                         // Seed the picker with the current effective stripe color:
                         // the custom one, or the theme's faint color when none.
                         let seed = if self.config.dictview_stripe_custom {
@@ -5123,7 +5279,7 @@ impl XimodApp {
                     if ui
                         .checkbox(
                             &mut self.config.show_special_chars,
-                            self.i18n.t("opt-special-chars"),
+                            rtl::t(self.i18n.t("opt-special-chars")),
                         )
                         .changed()
                     {
@@ -5134,12 +5290,12 @@ impl XimodApp {
                     // The sub-menu's rect keeps the Options menu open while
                     // the pointer is on it (as the Dictionnaires sub-menus).
                     let columns_rect = ui
-                        .menu_button(self.i18n.t("menu-columns"), |ui| {
+                        .menu_button(rtl::t(self.i18n.t("menu-columns")), |ui| {
                             fit_menu(ui);
                             for (i, (label, on)) in self.column_menu_items().into_iter().enumerate()
                             {
                                 let mut v = on;
-                                if ui.checkbox(&mut v, label).changed() {
+                                if ui.checkbox(&mut v, rtl::t(label)).changed() {
                                     self.toggle_column(i);
                                 }
                             }
@@ -5148,7 +5304,9 @@ impl XimodApp {
                             if ui
                                 .add_enabled(
                                     self.sort_state().is_some(),
-                                    egui::Button::new(self.i18n.t("menu-columns-file-order")),
+                                    egui::Button::new(rtl::t(
+                                        self.i18n.t("menu-columns-file-order"),
+                                    )),
                                 )
                                 .clicked()
                             {
@@ -5162,28 +5320,37 @@ impl XimodApp {
                     if ui
                         .checkbox(
                             &mut self.config.export_generated_comments,
-                            self.i18n.t("menu-export-generated-comments"),
+                            rtl::t(self.i18n.t("menu-export-generated-comments")),
                         )
                         .changed()
                     {
                         let _ = self.config.save();
                     }
                     ui.separator();
-                    if ui.button(self.i18n.t("menu-spell")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("menu-spell"))).clicked() {
                         self.open_spell();
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button(self.i18n.t("menu-reload-bases")).clicked() {
+                    if ui
+                        .button(rtl::t(self.i18n.t("menu-reload-bases")))
+                        .clicked()
+                    {
                         do_reload_bases = true;
                         ui.close();
                     }
-                    if ui.button(self.i18n.t("menu-compile-bases")).clicked() {
+                    if ui
+                        .button(rtl::t(self.i18n.t("menu-compile-bases")))
+                        .clicked()
+                    {
                         do_compile_bases = true;
                         ui.close();
                     }
                     if ui
-                        .add_enabled(has_doc, egui::Button::new(self.i18n.t("menu-apply-dicts")))
+                        .add_enabled(
+                            has_doc,
+                            egui::Button::new(rtl::t(self.i18n.t("menu-apply-dicts"))),
+                        )
                         .clicked()
                     {
                         do_apply_dicts = true;
@@ -5191,7 +5358,7 @@ impl XimodApp {
                     }
                     close_menu_if_pointer_left(ui, columns_rect);
                 });
-                ui.menu_button(self.i18n.t("menu-dict"), |ui| {
+                ui.menu_button(rtl::t(self.i18n.t("menu-dict")), |ui| {
                     fit_menu(ui);
                     // Every entry is disabled until a game is chosen in the toolbar
                     // "Jeu" selector (it decides the target sub-folder).
@@ -5218,13 +5385,17 @@ impl XimodApp {
                                 // sub-menu as soon as the pointer moves to another item.
                                 if enabled {
                                     let inner = ui
-                                        .menu_button(self.i18n.t(key), |ui| {
+                                        .menu_button(rtl::t(self.i18n.t(key)), |ui| {
                                             fit_menu(ui);
-                                            if ui.button(self.i18n.t("dict-unit")).clicked() {
+                                            if ui.button(rtl::t(self.i18n.t("dict-unit"))).clicked()
+                                            {
                                                 dict_action = Some(DictAction::ConvUnit(kind));
                                                 ui.close();
                                             }
-                                            if ui.button(self.i18n.t("dict-batch")).clicked() {
+                                            if ui
+                                                .button(rtl::t(self.i18n.t("dict-batch")))
+                                                .clicked()
+                                            {
                                                 dict_action = Some(DictAction::ConvBatch(kind));
                                                 ui.close();
                                             }
@@ -5235,49 +5406,61 @@ impl XimodApp {
                                         child_rect = Some(r);
                                     }
                                 } else {
-                                    ui.add_enabled(false, egui::Button::new(self.i18n.t(key)));
+                                    ui.add_enabled(
+                                        false,
+                                        egui::Button::new(rtl::t(self.i18n.t(key))),
+                                    );
                                 }
                             }
                             ui.separator();
-                            if ui.button(self.i18n.t("dict-from-game")).clicked() {
+                            if ui.button(rtl::t(self.i18n.t("dict-from-game"))).clicked() {
                                 dict_action = Some(DictAction::FromGame);
                                 ui.close();
                             }
-                            if ui.button(self.i18n.t("dict-from-mod")).clicked() {
+                            if ui.button(rtl::t(self.i18n.t("dict-from-mod"))).clicked() {
                                 dict_action = Some(DictAction::FromMod);
                                 ui.close();
                             }
-                            if ui.button(self.i18n.t("dict-from-strings")).clicked() {
+                            if ui
+                                .button(rtl::t(self.i18n.t("dict-from-strings")))
+                                .clicked()
+                            {
                                 dict_action = Some(DictAction::FromStrings);
                                 ui.close();
                             }
-                            if ui.button(self.i18n.t("dict-from-plugins")).clicked() {
+                            if ui
+                                .button(rtl::t(self.i18n.t("dict-from-plugins")))
+                                .clicked()
+                            {
                                 dict_action = Some(DictAction::FromPlugins);
                                 ui.close();
                             }
-                            if ui.button(self.i18n.t("dict-from-locres")).clicked() {
+                            if ui.button(rtl::t(self.i18n.t("dict-from-locres"))).clicked() {
                                 dict_action = Some(DictAction::FromLocresCsv);
                                 ui.close();
                             }
                             if ui
-                                .button(self.i18n.t("dict-from-text-pairs"))
-                                .on_hover_text(self.i18n.t("dict-from-text-pairs-tip"))
+                                .button(rtl::t(self.i18n.t("dict-from-text-pairs")))
+                                .on_hover_text(rtl::tip(self.i18n.t("dict-from-text-pairs-tip")))
                                 .clicked()
                             {
                                 dict_action = Some(DictAction::FromTextPairs);
                                 ui.close();
                             }
                             ui.separator();
-                            if ui.button(self.i18n.t("dict-export-game-strings")).clicked() {
+                            if ui
+                                .button(rtl::t(self.i18n.t("dict-export-game-strings")))
+                                .clicked()
+                            {
                                 dict_action = Some(DictAction::ExportGameStrings);
                                 ui.close();
                             }
                             ui.separator();
-                            if ui.button(self.i18n.t("games-detect")).clicked() {
+                            if ui.button(rtl::t(self.i18n.t("games-detect"))).clicked() {
                                 dict_action = Some(DictAction::DetectGames);
                                 ui.close();
                             }
-                            if ui.button(self.i18n.t("games-add-manual")).clicked() {
+                            if ui.button(rtl::t(self.i18n.t("games-add-manual"))).clicked() {
                                 dict_action = Some(DictAction::AddGameManual);
                                 ui.close();
                             }
@@ -5287,42 +5470,88 @@ impl XimodApp {
                     // The read-only viewer does not depend on a selected game, so
                     // it stays enabled even when the rest of the menu is greyed.
                     ui.separator();
-                    if ui.button(self.i18n.t("dict-view")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("dict-view"))).clicked() {
                         dict_action = Some(DictAction::ViewDict);
                         ui.close();
                     }
                     if ui
-                        .add_enabled(has_doc, egui::Button::new(self.i18n.t("dicts-menu")))
+                        .add_enabled(
+                            has_doc,
+                            egui::Button::new(rtl::t(self.i18n.t("dicts-menu"))),
+                        )
                         .clicked()
                     {
                         dict_action = Some(DictAction::ManageDicts);
                         ui.close();
                     }
                     if ui
-                        .button(self.i18n.t("dict-editor-menu-personal"))
+                        .button(rtl::t(self.i18n.t("dict-editor-menu-personal")))
                         .clicked()
                     {
                         dict_action = Some(DictAction::EditPersonal);
                         ui.close();
                     }
-                    if ui.button(self.i18n.t("dict-editor-menu-file")).clicked() {
+                    if ui
+                        .button(rtl::t(self.i18n.t("dict-editor-menu-file")))
+                        .clicked()
+                    {
                         dict_action = Some(DictAction::EditDict);
                         ui.close();
                     }
                     if ui
-                        .add_enabled(has_doc, egui::Button::new(self.i18n.t("update-menu")))
+                        .add_enabled(
+                            has_doc,
+                            egui::Button::new(rtl::t(self.i18n.t("update-menu"))),
+                        )
                         .clicked()
                     {
                         dict_action = Some(DictAction::ModUpdate);
                         ui.close();
                     }
-                    if ui.button(self.i18n.t("menu-compare")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("menu-compare"))).clicked() {
                         dict_action = Some(DictAction::Compare);
                         ui.close();
                     }
+                    // Charger dans une variante… (B-27).
                     if ui
-                        .add_enabled(has_doc, egui::Button::new(self.i18n.t("dict-save-mod")))
-                        .on_hover_text(self.i18n.t("dict-save-mod-tip"))
+                        .add_enabled(
+                            has_doc,
+                            egui::Button::new(rtl::t(self.i18n.t("menu-variant-load"))),
+                        )
+                        .clicked()
+                    {
+                        dict_action = Some(DictAction::LoadVariant);
+                        ui.close();
+                    }
+                    // Exporter par étiquette…, Reprendre un dictionnaire
+                    // partiel… (B-24).
+                    if ui
+                        .add_enabled(
+                            has_doc,
+                            egui::Button::new(rtl::t(self.i18n.t("menu-tag-export"))),
+                        )
+                        .clicked()
+                    {
+                        dict_action = Some(DictAction::TagExport);
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            has_doc,
+                            egui::Button::new(rtl::t(self.i18n.t("menu-tag-return"))),
+                        )
+                        .on_hover_text(rtl::tip(self.i18n.t("menu-tag-return-tip")))
+                        .clicked()
+                    {
+                        dict_action = Some(DictAction::TagReturn);
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            has_doc,
+                            egui::Button::new(rtl::t(self.i18n.t("dict-save-mod"))),
+                        )
+                        .on_hover_text(rtl::tip(self.i18n.t("dict-save-mod-tip")))
                         .clicked()
                     {
                         dict_action = Some(DictAction::SaveModDict);
@@ -5331,7 +5560,10 @@ impl XimodApp {
                     // Appliquer les assistants… (B-15, D-80).
                     ui.separator();
                     if ui
-                        .add_enabled(has_doc, egui::Button::new(self.i18n.t("assist-apply-menu")))
+                        .add_enabled(
+                            has_doc,
+                            egui::Button::new(rtl::t(self.i18n.t("assist-apply-menu"))),
+                        )
                         .clicked()
                     {
                         do_apply_assist = true;
@@ -5340,7 +5572,7 @@ impl XimodApp {
                     close_menu_if_pointer_left(ui, child_rect);
                 });
                 self.tools_menu(ui);
-                ui.menu_button(self.i18n.t("menu-help"), |ui| {
+                ui.menu_button(rtl::t(self.i18n.t("menu-help")), |ui| {
                     fit_menu(ui);
                     if menu_item(
                         ui,
@@ -5361,11 +5593,14 @@ impl XimodApp {
                         self.open_journal_window();
                     }
                     ui.separator();
-                    if ui.button(self.i18n.t("menu-check-updates")).clicked() {
+                    if ui
+                        .button(rtl::t(self.i18n.t("menu-check-updates")))
+                        .clicked()
+                    {
                         self.release_check_now(ctx, true);
                         ui.close();
                     }
-                    if ui.button(self.i18n.t("menu-about")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("menu-about"))).clicked() {
                         self.show_about = true;
                         self.about_needs_center = true;
                         ui.close();
@@ -5491,6 +5726,16 @@ impl XimodApp {
         } else if has_doc && ctx.input_mut(|i| i.take_cmd(crate::shortcuts::Cmd::OnlineLine)) {
             let targets = self.selection.targets();
             self.online_line(targets);
+        } else if has_doc && ctx.input_mut(|i| i.take_cmd(crate::shortcuts::Cmd::TagPending)) {
+            // « En attente de réponse » (B-24): posed, or taken off when
+            // every target has it.
+            let targets = self.selection.targets();
+            self.tag_toggle(&targets, crate::line_tags::PENDING);
+        } else if has_doc && ctx.input_mut(|i| i.take_cmd(crate::shortcuts::Cmd::TagNew)) {
+            let targets = self.selection.targets();
+            self.open_tag_new(targets);
+        } else if has_doc && ctx.input_mut(|i| i.take_cmd(crate::shortcuts::Cmd::TagsManage)) {
+            self.open_tags_window();
         } else if ctx.input_mut(|i| i.take_cmd(crate::shortcuts::Cmd::Personal)) {
             let targets = self.selection.targets();
             if !targets.is_empty() {
@@ -5604,7 +5849,7 @@ impl XimodApp {
         let mut save = false;
         let mut discard = false;
         let mut cancel = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -5612,7 +5857,7 @@ impl XimodApp {
             .show(ctx, |ui| {
                 ui.set_max_width(520.0);
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(msg).wrap_mode(egui::TextWrapMode::Wrap));
+                ui.add(egui::Label::new(rtl::v(ui, msg)).wrap_mode(egui::TextWrapMode::Wrap));
                 ui.add_space(12.0);
                 let (enter, esc) = ui.input_mut(|i| {
                     (
@@ -5621,13 +5866,17 @@ impl XimodApp {
                     )
                 });
                 ui.horizontal(|ui| {
-                    if ui.button(egui::RichText::new(&save_l).strong()).clicked() || enter {
+                    if ui
+                        .button(egui::RichText::new(rtl::t(&save_l)).strong())
+                        .clicked()
+                        || enter
+                    {
                         save = true;
                     }
-                    if ui.button(&discard_l).clicked() {
+                    if ui.button(rtl::t(&discard_l)).clicked() {
                         discard = true;
                     }
-                    if ui.button(&cancel_l).clicked() || esc {
+                    if ui.button(rtl::t(&cancel_l)).clicked() || esc {
                         cancel = true;
                     }
                 });
@@ -5804,20 +6053,24 @@ impl XimodApp {
                 // placed without the row gap, over the first (reported 25/10/2026).
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 keep_together(ui, lbl_game.as_str(), combo_w(ui, None, &sel_game_label));
-                ui.label(lbl_game.as_str());
+                ui.label(rtl::v(ui, lbl_game.as_str()));
                 ui.add_enabled_ui(!readonly, |ui| {
                     egui::ComboBox::from_id_salt("game_sel")
-                        .selected_text(sel_game_label.as_str())
+                        .selected_text(rtl::t(sel_game_label.as_str()))
                         .show_field(ui, |ui| {
                             // Empty position (no game selected).
                             ui.selectable_value(&mut cur.game, String::new(), " ");
                             for (id, label) in &game_opts {
-                                ui.selectable_value(&mut cur.game, id.clone(), label.as_str());
+                                ui.selectable_value(
+                                    &mut cur.game,
+                                    id.clone(),
+                                    rtl::t(label.as_str()),
+                                );
                             }
                         });
                 })
                 .response
-                .on_disabled_hover_text(&ro_tip);
+                .on_disabled_hover_text(rtl::tip(&ro_tip));
                 vsep(ui);
                 let src_l = self.i18n.t("toolbar-source");
                 keep_together(
@@ -5825,7 +6078,7 @@ impl XimodApp {
                     &src_l,
                     combo_w(ui, None, &self.i18n.display_name(&cur.source)),
                 );
-                ui.label(src_l);
+                ui.label(rtl::v(ui, src_l));
                 ui.add_enabled_ui(has_doc && !readonly && !source_opts.is_empty(), |ui| {
                     lang_combo(
                         ui,
@@ -5846,9 +6099,9 @@ impl XimodApp {
                     combo_w(ui, None, &self.i18n.display_name(&cur.target)) + 16.0,
                 );
                 if ui
-                    .add_enabled(!readonly, egui::Button::new(cible_l))
-                    .on_hover_text(self.i18n.t("toolbar-target-tip"))
-                    .on_disabled_hover_text(&ro_tip)
+                    .add_enabled(!readonly, egui::Button::new(rtl::t(cible_l)))
+                    .on_hover_text(rtl::tip(self.i18n.t("toolbar-target-tip")))
+                    .on_disabled_hover_text(rtl::tip(&ro_tip))
                     .clicked()
                 {
                     target_clicked = true;
@@ -5866,10 +6119,10 @@ impl XimodApp {
                 vsep(ui);
                 let out_l = self.i18n.t("toolbar-output");
                 keep_together(ui, &out_l, combo_w(ui, None, &sel_output_label));
-                ui.label(out_l);
+                ui.label(rtl::v(ui, out_l));
                 ui.add_enabled_ui(!readonly, |ui| {
                     egui::ComboBox::from_id_salt("output_mode")
-                        .selected_text(sel_output_label)
+                        .selected_text(rtl::t(sel_output_label))
                         .show_field(ui, |ui| {
                             // Empty position (no output chosen), like the game list.
                             ui.selectable_value(&mut cur.output, None, " ");
@@ -5889,18 +6142,21 @@ impl XimodApp {
                                     self.output_label(*m)
                                 };
                                 if m.fits(game) {
-                                    ui.selectable_value(&mut cur.output, Some(*m), label)
-                                        .on_hover_text(self.i18n.t(m.desc_key()));
+                                    ui.selectable_value(&mut cur.output, Some(*m), rtl::t(label))
+                                        .on_hover_text(rtl::tip(self.i18n.t(m.desc_key())));
                                 } else {
                                     ui.add_enabled(
                                         false,
-                                        egui::Button::selectable(false, self.output_label(*m)),
+                                        egui::Button::selectable(
+                                            false,
+                                            rtl::t(self.output_label(*m)),
+                                        ),
                                     )
-                                    .on_disabled_hover_text(self.i18n.t_arg(
+                                    .on_disabled_hover_text(rtl::tip(self.i18n.t_arg(
                                         "output-not-for-game",
                                         "game",
                                         game.display_name(),
-                                    ));
+                                    )));
                                 }
                             }
                         });
@@ -5930,20 +6186,20 @@ impl XimodApp {
                 };
                 if ui
                     .add_enabled(can_undo, egui::Button::new(crate::icons::UNDO))
-                    .on_hover_text(undo_tip)
+                    .on_hover_text(rtl::tip(undo_tip))
                     .clicked()
                 {
                     undo_clicked = true;
                 }
                 if ui
                     .add_enabled(can_redo, egui::Button::new(crate::icons::REDO))
-                    .on_hover_text(redo_tip)
+                    .on_hover_text(rtl::tip(redo_tip))
                     .clicked()
                 {
                     redo_clicked = true;
                 }
                 vsep(ui);
-                ui.add(egui::Label::new(egui::RichText::new(&scope).weak()).truncate());
+                ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, &scope)).weak()).truncate());
             });
         });
 
@@ -6116,6 +6372,45 @@ impl XimodApp {
             .iter()
             .map(|p| self.i18n.t(p.i18n_key()))
             .collect();
+        // « Perso : » (B-26), shown when the document has a Perso.
+        let lbl_perso = self.i18n.t("filter-perso");
+        let perso_labels: Vec<String> = crate::perso::PersoFilter::ALL
+            .iter()
+            .map(|p| self.i18n.t(p.i18n_key()))
+            .collect();
+        // « Variante : » (B-27), shown when the document has variants.
+        let lbl_variant = self.i18n.t("filter-variant");
+        let variant_choices: Vec<(crate::variants::VariantFilter, String)> = {
+            use crate::variants::VariantFilter as VF;
+            let names = self
+                .active_doc()
+                .map(|d| Self::variant_names(&d.tm.meta))
+                .unwrap_or_default();
+            if names.is_empty() {
+                Vec::new()
+            } else {
+                let mut v = vec![(VF::All, self.i18n.t("filter-variant-all"))];
+                for n in &names {
+                    v.push((
+                        VF::With(n.clone()),
+                        self.i18n.t_arg("filter-variant-with", "name", n),
+                    ));
+                    v.push((
+                        VF::Without(n.clone()),
+                        self.i18n.t_arg("filter-variant-without", "name", n),
+                    ));
+                }
+                v.push((VF::Stale, self.i18n.t("filter-variant-stale")));
+                v
+            }
+        };
+        if variant_choices.is_empty() {
+            self.filter_variant = crate::variants::VariantFilter::All;
+        }
+        let show_perso = self.filter_perso != crate::perso::PersoFilter::All
+            || self
+                .active_doc()
+                .is_some_and(|d| d.tm.entries.iter().any(|e| !e.perso.is_empty()));
         let in_labels: Vec<String> = crate::filter::SearchIn::ALL
             .iter()
             .map(|t| self.i18n.t(t.i18n_key()))
@@ -6199,22 +6494,26 @@ impl XimodApp {
                     // text there and continue on the next one, and that row would be
                     // placed without the row gap, over the first (reported 25/10/2026).
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    ui.label(&lbl_filter);
+                    ui.label(rtl::v(ui, &lbl_filter));
                     // « Dans : » the target of the text (A-09).
                     keep_together(ui, &lbl_in, combo_w(ui, Some(120.0), ""));
-                    ui.label(&lbl_in);
+                    ui.label(rtl::v(ui, &lbl_in));
                     let cur = crate::filter::SearchIn::ALL
                         .iter()
                         .position(|t| *t == self.filter_in)
                         .unwrap_or(0);
                     let mut target_changed = false;
                     egui::ComboBox::from_id_salt("ximod-filter-in")
-                        .selected_text(&in_labels[cur])
+                        .selected_text(rtl::t(&in_labels[cur]))
                         .width(120.0)
                         .show_field(ui, |ui| {
                             for (i, t) in crate::filter::SearchIn::ALL.iter().enumerate() {
                                 if ui
-                                    .selectable_value(&mut self.filter_in, *t, &in_labels[i])
+                                    .selectable_value(
+                                        &mut self.filter_in,
+                                        *t,
+                                        rtl::t(&in_labels[i]),
+                                    )
                                     .changed()
                                 {
                                     target_changed = true;
@@ -6224,13 +6523,13 @@ impl XimodApp {
                     let mut edit = egui::TextEdit::singleline(&mut self.filter)
                         .id(filter_id)
                         .desired_width(170.0)
-                        .hint_text(&filter_hint);
+                        .hint_text(rtl::t(&filter_hint));
                     if self.filter_error.is_some() {
                         edit = edit.text_color(ui.visuals().error_fg_color);
                     }
                     let resp = ui.add(edit);
                     let resp = match &self.filter_error {
-                        Some(err) => resp.on_hover_text(err),
+                        Some(err) => resp.on_hover_text(rtl::tip(err)),
                         None => resp,
                     };
                     if self.filter_focus_request {
@@ -6258,7 +6557,7 @@ impl XimodApp {
                     // The red cross clears the field (F-06, as in Architect).
                     if !self.filter.is_empty()
                         && Self::icon_button(ui, crate::icons::X)
-                            .on_hover_text(&filter_clear_tip)
+                            .on_hover_text(rtl::tip(&filter_clear_tip))
                             .clicked()
                     {
                         self.filter.clear();
@@ -6268,7 +6567,7 @@ impl XimodApp {
                     let mut regex_changed = false;
                     if ui
                         .toggle_value(&mut self.filter_regex, ".*")
-                        .on_hover_text(&lbl_regex_tip)
+                        .on_hover_text(rtl::tip(&lbl_regex_tip))
                         .changed()
                     {
                         regex_changed = true;
@@ -6277,7 +6576,7 @@ impl XimodApp {
                         self.apply_filter_text();
                     }
                     vsep(ui);
-                    ui.label(&lbl_status);
+                    ui.label(rtl::v(ui, &lbl_status));
                     // One button per status, the glyph dark on the status pastel
                     // (as the status column), framed while the status shows;
                     // a hidden status is grey (a pastel glyph alone was unreadable
@@ -6299,12 +6598,14 @@ impl XimodApp {
                             )
                         };
                         let resp = ui.add(
-                            egui::Button::new(egui::RichText::new(s.glyph()).color(fg).size(13.0))
-                                .fill(fill)
-                                .selected(en)
-                                .min_size(egui::vec2(22.0, 20.0)),
+                            egui::Button::new(
+                                egui::RichText::new(rtl::t(s.glyph())).color(fg).size(13.0),
+                            )
+                            .fill(fill)
+                            .selected(en)
+                            .min_size(egui::vec2(22.0, 20.0)),
                         );
-                        if resp.on_hover_text(&legends[s.index()]).clicked() {
+                        if resp.on_hover_text(rtl::tip(&legends[s.index()])).clicked() {
                             self.filter_statuses[s.index()] = !en;
                         }
                     }
@@ -6312,15 +6613,14 @@ impl XimodApp {
                     // « = source » / « ≠ source » (A-21): three states, a
                     // click moves to the next one.
                     let same_text = match self.filter_same {
-                        None => {
-                            egui::RichText::new(&lbl_same).color(ui.visuals().weak_text_color())
-                        }
-                        Some(true) => egui::RichText::new(&lbl_same),
-                        Some(false) => egui::RichText::new(&lbl_same_not),
+                        None => egui::RichText::new(rtl::t(&lbl_same))
+                            .color(ui.visuals().weak_text_color()),
+                        Some(true) => egui::RichText::new(rtl::t(&lbl_same)),
+                        Some(false) => egui::RichText::new(rtl::t(&lbl_same_not)),
                     };
                     if ui
-                        .selectable_label(self.filter_same.is_some(), same_text)
-                        .on_hover_text(&lbl_same_tip)
+                        .selectable_label(self.filter_same.is_some(), rtl::t(same_text))
+                        .on_hover_text(rtl::tip(&lbl_same_tip))
                         .clicked()
                     {
                         self.filter_same = match self.filter_same {
@@ -6330,19 +6630,20 @@ impl XimodApp {
                         };
                     }
                     // « Anomalies » (D-05): only the lines flagged by the last check.
-                    let anomaly_label = egui::RichText::new(format!("[!] {}", lbl_anomalies))
-                        .color(ui.visuals().error_fg_color);
+                    let anomaly_label =
+                        egui::RichText::new(rtl::t(format!("[!] {}", lbl_anomalies)))
+                            .color(ui.visuals().error_fg_color);
                     if ui
-                        .selectable_label(self.filter_anomalies, anomaly_label)
-                        .on_hover_text(&lbl_anomalies_tip)
+                        .selectable_label(self.filter_anomalies, rtl::t(anomaly_label))
+                        .on_hover_text(rtl::tip(&lbl_anomalies_tip))
                         .clicked()
                     {
                         self.filter_anomalies = !self.filter_anomalies;
                     }
                     // « Ambiguës » (B-08): the lines the dictionaries left marked.
                     if ui
-                        .selectable_label(self.filter_ambiguous, &lbl_ambiguous)
-                        .on_hover_text(&lbl_ambiguous_tip)
+                        .selectable_label(self.filter_ambiguous, rtl::t(&lbl_ambiguous))
+                        .on_hover_text(rtl::tip(&lbl_ambiguous_tip))
                         .clicked()
                     {
                         self.filter_ambiguous = !self.filter_ambiguous;
@@ -6350,8 +6651,8 @@ impl XimodApp {
                     // « Filtres par colonne » (A-10): the row under the headers.
                     let funnel = format!("{} {}", crate::icons::FUNNEL, lbl_columns);
                     if ui
-                        .selectable_label(self.config.column_filters, funnel)
-                        .on_hover_text(&lbl_columns_tip)
+                        .selectable_label(self.config.column_filters, rtl::t(funnel))
+                        .on_hover_text(rtl::tip(&lbl_columns_tip))
                         .clicked()
                     {
                         self.toggle_column_filters();
@@ -6363,54 +6664,114 @@ impl XimodApp {
                         .position(|p| *p == self.filter_prov)
                         .unwrap_or(0);
                     keep_together(ui, &lbl_prov, combo_w(ui, None, &prov_labels[prov_cur]));
-                    ui.label(&lbl_prov);
+                    ui.label(rtl::v(ui, &lbl_prov));
                     let cur = crate::provenance::ProvFilter::ALL
                         .iter()
                         .position(|p| *p == self.filter_prov)
                         .unwrap_or(0);
                     egui::ComboBox::from_id_salt("ximod-filter-prov")
-                        .selected_text(&prov_labels[cur])
+                        .selected_text(rtl::t(&prov_labels[cur]))
                         .height(480.0)
                         .show_field(ui, |ui| {
                             for (i, p) in crate::provenance::ProvFilter::ALL.iter().enumerate() {
-                                ui.selectable_value(&mut self.filter_prov, *p, &prov_labels[i]);
+                                ui.selectable_value(
+                                    &mut self.filter_prov,
+                                    *p,
+                                    rtl::t(&prov_labels[i]),
+                                );
                             }
                         });
+                    // « Variante : » (B-27).
+                    if !variant_choices.is_empty() {
+                        vsep(ui);
+                        let cur = variant_choices
+                            .iter()
+                            .position(|(f, _)| *f == self.filter_variant)
+                            .unwrap_or(0);
+                        let cur_l = variant_choices[cur].1.clone();
+                        keep_together(ui, &lbl_variant, combo_w(ui, None, &cur_l));
+                        ui.label(rtl::v(ui, &lbl_variant));
+                        egui::ComboBox::from_id_salt("ximod-filter-variant")
+                            .selected_text(rtl::t(&cur_l))
+                            .show_field(ui, |ui| {
+                                for (f, l) in &variant_choices {
+                                    ui.selectable_value(
+                                        &mut self.filter_variant,
+                                        f.clone(),
+                                        rtl::t(l),
+                                    );
+                                }
+                            });
+                    }
+                    // « Étiquettes » (B-24, R-B24-04).
+                    if self.tag_filter_shown() {
+                        vsep(ui);
+                        self.tag_filter_ui(ui);
+                    }
+                    // « Perso : » (B-26, R-B26-07).
+                    if show_perso {
+                        vsep(ui);
+                        let cur = crate::perso::PersoFilter::ALL
+                            .iter()
+                            .position(|p| *p == self.filter_perso)
+                            .unwrap_or(0);
+                        keep_together(ui, &lbl_perso, combo_w(ui, None, &perso_labels[cur]));
+                        ui.label(rtl::v(ui, &lbl_perso));
+                        egui::ComboBox::from_id_salt("ximod-filter-perso")
+                            .selected_text(rtl::t(&perso_labels[cur]))
+                            .show_field(ui, |ui| {
+                                for (i, p) in crate::perso::PersoFilter::ALL.iter().enumerate() {
+                                    ui.selectable_value(
+                                        &mut self.filter_perso,
+                                        *p,
+                                        rtl::t(&perso_labels[i]),
+                                    );
+                                }
+                            });
+                    }
                     vsep(ui);
                     keep_together(ui, &lbl_record, combo_w(ui, None, &self.filter_record));
-                    ui.label(&lbl_record);
+                    ui.label(rtl::v(ui, &lbl_record));
                     let sel = if self.filter_record.is_empty() {
                         lbl_all.clone()
                     } else {
                         self.filter_record.clone()
                     };
                     egui::ComboBox::from_id_salt("filter_record")
-                        .selected_text(sel)
+                        .selected_text(rtl::t(sel))
                         .show_field(ui, |ui| {
-                            ui.selectable_value(&mut self.filter_record, String::new(), &lbl_all);
+                            ui.selectable_value(
+                                &mut self.filter_record,
+                                String::new(),
+                                rtl::t(&lbl_all),
+                            );
                             for r in &records {
-                                ui.selectable_value(&mut self.filter_record, r.clone(), r);
+                                ui.selectable_value(&mut self.filter_record, r.clone(), rtl::t(r));
                             }
                         });
                     vsep(ui);
                     keep_together(ui, &lbl_field, combo_w(ui, None, &self.filter_field));
-                    ui.label(&lbl_field);
+                    ui.label(rtl::v(ui, &lbl_field));
                     let sel_f = if self.filter_field.is_empty() {
                         lbl_all.clone()
                     } else {
                         self.filter_field.clone()
                     };
                     egui::ComboBox::from_id_salt("filter_field")
-                        .selected_text(sel_f)
+                        .selected_text(rtl::t(sel_f))
                         .show_field(ui, |ui| {
-                            ui.selectable_value(&mut self.filter_field, String::new(), &lbl_all);
+                            ui.selectable_value(
+                                &mut self.filter_field,
+                                String::new(),
+                                rtl::t(&lbl_all),
+                            );
                             for f in &fields {
-                                ui.selectable_value(&mut self.filter_field, f.clone(), f);
+                                ui.selectable_value(&mut self.filter_field, f.clone(), rtl::t(f));
                             }
                         });
                     vsep(ui);
                     keep_together(ui, &lbl_chars, 2.0 * ui.spacing().interact_size.x + 30.0);
-                    ui.label(&lbl_chars);
+                    ui.label(rtl::v(ui, &lbl_chars));
                     ui.add(
                         egui::DragValue::new(&mut self.filter_min_chars)
                             .range(0..=100_000)
@@ -6424,8 +6785,8 @@ impl XimodApp {
                     );
                     vsep(ui);
                     if ui
-                        .selectable_label(self.filter_unique_only, &lbl_unique)
-                        .on_hover_text(&lbl_unique_hint)
+                        .selectable_label(self.filter_unique_only, rtl::t(&lbl_unique))
+                        .on_hover_text(rtl::tip(&lbl_unique_hint))
                         .clicked()
                     {
                         self.filter_unique_only = !self.filter_unique_only;
@@ -6433,17 +6794,17 @@ impl XimodApp {
                     vsep(ui);
                     // « Jamais affichées en jeu » (field mode unused): hidden unless
                     // asked; the choice is kept in Config.ini.
-                    ui.checkbox(&mut self.config.show_unused, &lbl_unused)
-                        .on_hover_text(&lbl_unused_hint);
+                    ui.checkbox(&mut self.config.show_unused, rtl::t(&lbl_unused))
+                        .on_hover_text(rtl::tip(&lbl_unused_hint));
                     // Filters set from the row menu (M-01): removable chips.
                     if let Some(f) = self.filter_formid {
                         vsep(ui);
                         if ui
                             .selectable_label(
                                 true,
-                                format!("{} {f:08X} {}", lbl_chip_record, crate::icons::X),
+                                rtl::t(format!("{} {f:08X} {}", lbl_chip_record, crate::icons::X)),
                             )
-                            .on_hover_text(&lbl_chip_tip)
+                            .on_hover_text(rtl::tip(&lbl_chip_tip))
                             .clicked()
                         {
                             self.filter_formid = None;
@@ -6458,8 +6819,8 @@ impl XimodApp {
                             crate::icons::X
                         );
                         if ui
-                            .selectable_label(true, label)
-                            .on_hover_text(&lbl_chip_tip)
+                            .selectable_label(true, rtl::t(label))
+                            .on_hover_text(rtl::tip(&lbl_chip_tip))
                             .clicked()
                         {
                             self.filter_speaker = None;
@@ -6474,8 +6835,8 @@ impl XimodApp {
                             crate::icons::X
                         );
                         if ui
-                            .selectable_label(true, label)
-                            .on_hover_text(&lbl_chip_tip)
+                            .selectable_label(true, rtl::t(label))
+                            .on_hover_text(rtl::tip(&lbl_chip_tip))
                             .clicked()
                         {
                             self.filter_lock_rule = None;
@@ -6490,8 +6851,8 @@ impl XimodApp {
                             crate::icons::X
                         );
                         if ui
-                            .selectable_label(true, text)
-                            .on_hover_text(&lbl_chip_tip)
+                            .selectable_label(true, rtl::t(text))
+                            .on_hover_text(rtl::tip(&lbl_chip_tip))
                             .clicked()
                         {
                             self.filter_journal = None;
@@ -6514,8 +6875,8 @@ impl XimodApp {
                             crate::icons::X
                         );
                         if ui
-                            .selectable_label(true, label)
-                            .on_hover_text(&lbl_chip_tip)
+                            .selectable_label(true, rtl::t(label))
+                            .on_hover_text(rtl::tip(&lbl_chip_tip))
                             .clicked()
                         {
                             self.filter_source_exact = None;
@@ -6534,15 +6895,15 @@ impl XimodApp {
                             crate::icons::X
                         );
                         if ui
-                            .selectable_label(true, label)
-                            .on_hover_text(&lbl_chip_tip)
+                            .selectable_label(true, rtl::t(label))
+                            .on_hover_text(rtl::tip(&lbl_chip_tip))
                             .clicked()
                         {
                             self.search_filter = None;
                         }
                     }
                     vsep(ui);
-                    if ui.button(&lbl_reset).clicked() {
+                    if ui.button(rtl::t(&lbl_reset)).clicked() {
                         self.search_filter = None;
                         self.filter_formid = None;
                         self.filter_source_exact = None;
@@ -6560,6 +6921,9 @@ impl XimodApp {
                         self.apply_filter_text();
                         self.filter_statuses = [true; crate::status::COUNT];
                         self.filter_prov = crate::provenance::ProvFilter::All;
+                        self.filter_perso = crate::perso::PersoFilter::All;
+                        self.filter_variant = crate::variants::VariantFilter::All;
+                        self.filter_tags = crate::line_tags::TagFilter::default();
                         self.filter_review_diff = false;
                         self.filter_record.clear();
                         self.filter_field.clear();
@@ -6603,6 +6967,9 @@ impl XimodApp {
             use_regex: self.filter_applied_regex,
             statuses: self.filter_statuses,
             prov: self.filter_prov,
+            perso: self.filter_perso,
+            variant: self.filter_variant.clone(),
+            tags: self.filter_tags.clone(),
             review_diff: self.filter_review_diff
                 && self.config.show_review
                 && self.config.column_filters,
@@ -6706,7 +7073,7 @@ impl XimodApp {
 
     /// The column titles of the grid, following the engine of the active
     /// document (S-05).
-    fn grid_headers(&self) -> [String; 10] {
+    fn grid_headers(&self) -> [String; 12] {
         let cols = self
             .docs
             .get(self.active)
@@ -6723,6 +7090,8 @@ impl XimodApp {
             self.i18n.t("col-provenance"),
             self.i18n.t("col-comment"),
             self.i18n.t("col-file"),
+            self.i18n.t("col-perso"),
+            self.i18n.t("col-tags"),
         ]
     }
 
@@ -6832,6 +7201,30 @@ impl XimodApp {
             review_from_trans: t("review-from-trans"),
             review_clear: t("review-clear"),
             key_review: cmd_text(ctx, crate::shortcuts::Cmd::ReviewAccept, &self.i18n),
+            perso: t("ctx-perso"),
+            perso_use: t("perso-use"),
+            perso_cancel: t("perso-cancel"),
+            perso_from_trans: t("perso-from-trans"),
+            perso_clear: t("perso-clear"),
+            variant: t("ctx-variant"),
+            variant_items: self
+                .active_doc()
+                .map(|d| Self::variant_names(&d.tm.meta))
+                .unwrap_or_default()
+                .iter()
+                .map(|n| {
+                    [
+                        self.i18n.t_arg("variant-copy", "name", n),
+                        self.i18n.t_arg("variant-clear", "name", n),
+                        self.i18n.t_arg("variant-current", "name", n),
+                    ]
+                })
+                .collect(),
+            tags: t("ctx-tags"),
+            tag_items: self.tag_menu_items(),
+            tag_pending: self.tag_pending_item(),
+            tag_new: t("tag-new"),
+            tag_manage: t("tag-manage"),
             history: t("ctx-history"),
             history_previous: t("history-restore-previous"),
             history_show: t("history-show-line"),
@@ -6885,12 +7278,12 @@ impl XimodApp {
             A::Edit => self.open_edit_window(idx),
             A::CopySource => {
                 if let Some(e) = self.active_doc().and_then(|d| d.tm.entries.get(idx)) {
-                    ctx.copy_text(e.source.clone());
+                    ctx.copy_text(crate::i18n::strip_isolates(&e.source.clone()).into_owned());
                 }
             }
             A::CopyTrans => {
                 if let Some(e) = self.active_doc().and_then(|d| d.tm.entries.get(idx)) {
-                    ctx.copy_text(e.trans.clone());
+                    ctx.copy_text(crate::i18n::strip_isolates(&e.trans.clone()).into_owned());
                 }
             }
             A::PasteOne | A::PasteMany => {
@@ -6940,6 +7333,31 @@ impl XimodApp {
             A::ReviewAccept => self.review_command(app_review::ReviewCmd::Accept, &targets),
             A::ReviewFromTrans => self.review_command(app_review::ReviewCmd::FromTrans, &targets),
             A::ReviewClear => self.review_command(app_review::ReviewCmd::Clear, &targets),
+            A::PersoUse => self.perso_command(app_perso::PersoCmd::Use, &targets),
+            A::PersoCancel => self.perso_command(app_perso::PersoCmd::Cancel, &targets),
+            A::PersoFromTrans => self.perso_command(app_perso::PersoCmd::FromTrans, &targets),
+            A::PersoClear => self.perso_command(app_perso::PersoCmd::Clear, &targets),
+            A::VariantCopy(i) => {
+                self.variant_command(app_variants::VariantCmd::CopyTrans, i as usize, &targets)
+            }
+            A::VariantClear(i) => {
+                self.variant_command(app_variants::VariantCmd::Clear, i as usize, &targets)
+            }
+            A::VariantCurrent(i) => {
+                self.variant_command(app_variants::VariantCmd::Current, i as usize, &targets)
+            }
+            A::Tag(i, on) => {
+                let name = self
+                    .active_doc()
+                    .and_then(|d| d.tm.meta.tags.get(i as usize))
+                    .map(|d| d.name.clone());
+                if let Some(name) = name {
+                    self.tag_set(&targets, &name, on);
+                }
+            }
+            A::TagPending(on) => self.tag_set(&targets, crate::line_tags::PENDING, on),
+            A::TagNew => self.open_tag_new(targets),
+            A::TagManage => self.open_tags_window(),
             A::HistoryPrevious => self.history_revert_previous(&targets),
             A::HistoryShow => self.open_history_window(Some(idx)),
             A::Concordance => self.open_concord_window(ctx, Some(idx)),
@@ -7147,11 +7565,11 @@ impl XimodApp {
                         let selected = i == self.active;
                         // « Tous les mods (n) » (B-25): no badge, no close.
                         if self.docs[i].all.is_some() {
-                            let text = egui::RichText::new(self.tab_name(i)).italics();
+                            let text = egui::RichText::new(rtl::t(self.tab_name(i))).italics();
                             let text = if selected { text.strong() } else { text };
                             if ui
-                                .selectable_label(selected, text)
-                                .on_hover_text(self.i18n.t("tab-all-mods-tip"))
+                                .selectable_label(selected, rtl::t(text))
+                                .on_hover_text(rtl::tip(self.i18n.t("tab-all-mods-tip")))
                                 .clicked()
                                 && !selected
                             {
@@ -7219,7 +7637,7 @@ impl XimodApp {
                         );
                         let resp = ui.selectable_label(selected, job);
                         let resp = if clear.is_some() {
-                            resp.on_hover_text(&name)
+                            resp.on_hover_text(rtl::tip(&name))
                         } else {
                             resp
                         };
@@ -7233,7 +7651,7 @@ impl XimodApp {
                             fit_menu(ui);
                             let mut on = self.docs[i].settings.use_personal;
                             if ui
-                                .checkbox(&mut on, self.i18n.t("dict-use-personal"))
+                                .checkbox(&mut on, rtl::t(self.i18n.t("dict-use-personal")))
                                 .changed()
                             {
                                 self.docs[i].settings.use_personal = on;
@@ -7325,9 +7743,9 @@ impl XimodApp {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if has_doc {
-                        let resp = ui.label(counts);
+                        let resp = ui.label(rtl::v(ui, counts));
                         if let Some(tip) = &counts_tip {
-                            resp.on_hover_text(tip);
+                            resp.on_hover_text(rtl::tip(tip));
                         }
                         ui.separator();
                         // The pills, in the order of the statuses: glyph and
@@ -7362,7 +7780,7 @@ impl XimodApp {
                             // a tooltip, slow and pale, could not be clicked).
                             let resp = ui.selectable_label(
                                 self.filter_statuses.iter().any(|b| !b),
-                                &statuses_l,
+                                rtl::t(&statuses_l),
                             );
                             egui::Popup::menu(&resp)
                                 .align(egui::RectAlign::TOP_END)
@@ -7384,7 +7802,7 @@ impl XimodApp {
                                             text,
                                             (fill, ink, stroke),
                                         )
-                                        .on_hover_text(&tips[i]);
+                                        .on_hover_text(rtl::tip(&tips[i]));
                                         if r.clicked() {
                                             let add = ui.input(|inp| inp.modifiers.command);
                                             clicked = Some((*st, add));
@@ -7409,7 +7827,7 @@ impl XimodApp {
                                     text,
                                     look(i, ui, (0.35, 0.45)),
                                 )
-                                .on_hover_text(&tips[i]);
+                                .on_hover_text(rtl::tip(&tips[i]));
                                 if resp.clicked() {
                                     let add = ui.input(|inp| inp.modifiers.command);
                                     clicked = Some((*st, add));
@@ -7419,9 +7837,10 @@ impl XimodApp {
                         ui.separator();
                         if let Some((count, unread)) = &vmad {
                             if let Some(u) = unread {
-                                ui.colored_label(ui.visuals().warn_fg_color, u);
+                                ui.colored_label(ui.visuals().warn_fg_color, rtl::v(ui, u));
                             }
-                            ui.label(count).on_hover_text(&vmad_tip);
+                            ui.label(rtl::v(ui, count))
+                                .on_hover_text(rtl::tip(&vmad_tip));
                             ui.separator();
                         }
                     }
@@ -7433,7 +7852,7 @@ impl XimodApp {
                     self.prep_status(ui);
                     if modified {
                         // « ● Modifié », warning colour readable on both themes (F-05).
-                        ui.label(self.i18n.t("statusbar-modified"));
+                        ui.label(rtl::t(self.i18n.t("statusbar-modified")));
                         ui.label(
                             egui::RichText::new(crate::icons::DOT)
                                 .color(ui.visuals().warn_fg_color),
@@ -7442,7 +7861,10 @@ impl XimodApp {
                     }
                     // « Tri : Source, croissant » while a sort is on (A-14).
                     if let Some(t) = &sort_text {
-                        ui.label(egui::RichText::new(t).color(ui.visuals().selection.stroke.color));
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, t))
+                                .color(ui.visuals().selection.stroke.color),
+                        );
                         ui.separator();
                     }
                     // Whatever is left, from the left edge: the message, cut
@@ -7455,7 +7877,10 @@ impl XimodApp {
                         {
                             open_offer = true;
                         }
-                        ui.add(egui::Label::new(self.i18n.localize(&self.status)).truncate());
+                        ui.add(
+                            egui::Label::new(rtl::v(ui, self.i18n.localize(&self.status)))
+                                .truncate(),
+                        );
                     });
                 });
             });
@@ -7495,6 +7920,22 @@ impl XimodApp {
         // grid itself knows nothing about GRUP / EDID.
         let headers = self.grid_headers();
         let col_menu = self.column_menu_items();
+        // The Étiquettes column (B-24), when it shows.
+        let tags_view = self.config.show_tags.then(|| self.tags_view());
+        // The columns of the variants (B-27), when they show.
+        let variant_cols: Vec<String> = if self.config.show_variants {
+            self.active_doc()
+                .map(|d| Self::variant_names(&d.tm.meta))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let stale_tip = self.i18n.t("variant-stale-tip");
+        // The tooltip of a Perso used (B-26), filled by the grid.
+        let perso_tip = self.i18n.t_args(
+            "perso-used-tip",
+            &[("perso", "{perso}"), ("trans", "{trans}")],
+        );
         // The sort of the view (A-14).
         let sort = self.sort_state();
         let sort_tip = self.i18n.t("sort-header-tip");
@@ -7691,6 +8132,11 @@ impl XimodApp {
                     },
                     col_menu: &col_menu,
                     review: self.config.show_review,
+                    perso: self.config.show_perso,
+                    perso_tip: &perso_tip,
+                    variants: &variant_cols,
+                    stale_tip: &stale_tip,
+                    tags: tags_view.as_ref(),
                     status_buttons: status_buttons.as_ref(),
                     empty_msg: empty_msg.as_deref(),
                     file_col: doc.all.is_some(),
@@ -7718,13 +8164,17 @@ impl XimodApp {
                 if unique_only && let Some(idx) = out.edited {
                     crate::filter::propagate_translation(&mut doc.tm.entries, idx);
                 }
-                if out.edited.is_some() || out.review_edited.is_some() {
+                if out.edited.is_some()
+                    || out.review_edited.is_some()
+                    || out.perso_edited.is_some()
+                    || out.variant_edited.is_some()
+                {
                     doc.undo.touch(); // live typing: the tab marker follows
                 }
                 grid_out = Some(out);
             } else {
                 ui.centered_and_justified(|ui| {
-                    ui.label(self.i18n.t("hint-open-file"));
+                    ui.label(rtl::v(ui, self.i18n.t("hint-open-file")));
                 });
             }
         });
@@ -7845,11 +8295,33 @@ impl XimodApp {
             }
             self.open_review_session(idx);
         }
+        // The Perso cell (B-26): its own session.
+        self.perso_session_events((out.perso_focus_gained, out.perso_focus_lost), active);
+        self.variant_session_events(
+            out.variant_focus_gained.clone(),
+            out.variant_focus_lost.clone(),
+        );
         if out.undo_requested {
             self.do_undo();
         }
         if out.redo_requested {
             self.do_redo();
+        }
+    }
+
+    /// The focus of a Perso cell or field (B-26): a session opened at the
+    /// gain, closed at the loss.
+    fn perso_session_events(&mut self, focus: (Option<usize>, Option<usize>), active: usize) {
+        let (gained, lost) = focus;
+        if let Some(idx) = lost
+            && self.edit_session.as_ref().is_some_and(|s| {
+                s.doc == active && s.perso && s.before.first().map(|b| b.0) == Some(idx)
+            })
+        {
+            self.close_edit_session();
+        }
+        if let Some(idx) = gained {
+            self.open_perso_session(idx);
         }
     }
 
@@ -7880,6 +8352,8 @@ impl XimodApp {
                 doc: active,
                 before,
                 review: false,
+                perso: false,
+                variant: None,
             });
         }
     }
@@ -8112,6 +8586,32 @@ impl XimodApp {
             doc.undo.push(op);
             return;
         }
+        // A variant typed (B-27): equal to the translation it is no
+        // variant; typed, it is no longer to review.
+        if let Some(name) = &session.variant {
+            for (i, _) in &session.before {
+                if let Some(e) = doc.tm.entries.get_mut(*i) {
+                    let t = e.variants.get(name).cloned().unwrap_or_default();
+                    crate::variants::set(e, name, &t);
+                }
+            }
+            let mut op = op_from_before(OpKind::Variant, &session.before, &mut doc.tm.entries);
+            op.label_arg = Some(name.clone());
+            doc.undo.push(op);
+            return;
+        }
+        // A Perso typed (B-26): its own operation; emptied, it is no longer
+        // used.
+        if session.perso {
+            for (i, _) in &session.before {
+                if let Some(e) = doc.tm.entries.get_mut(*i) {
+                    crate::perso::settle(e);
+                }
+            }
+            let op = op_from_before(OpKind::Perso, &session.before, &mut doc.tm.entries);
+            doc.undo.push(op);
+            return;
+        }
         let kind = if session.before.len() > 1 {
             OpKind::Propagate
         } else {
@@ -8166,7 +8666,15 @@ impl XimodApp {
             return;
         };
         match doc.undo.undo(&mut doc.tm.entries) {
-            Some(r) => self.after_undo_redo(r),
+            Some(r) => {
+                // The declarations the operation changed (B-24, B-27).
+                if let Some(d) = &r.decls {
+                    d.put(&mut doc.tm.meta);
+                }
+                self.sync_variants(active);
+                self.sync_tags(active);
+                self.after_undo_redo(r)
+            }
             None => self.status = self.i18n.t("undo-none"),
         }
     }
@@ -8181,7 +8689,15 @@ impl XimodApp {
             return;
         };
         match doc.undo.redo(&mut doc.tm.entries) {
-            Some(r) => self.after_undo_redo(r),
+            Some(r) => {
+                // The declarations the operation changed (B-24, B-27).
+                if let Some(d) = &r.decls {
+                    d.put(&mut doc.tm.meta);
+                }
+                self.sync_variants(active);
+                self.sync_tags(active);
+                self.after_undo_redo(r)
+            }
             None => self.status = self.i18n.t("redo-none"),
         }
     }
@@ -8678,20 +9194,20 @@ impl XimodApp {
         egui::Panel::bottom("ximod-edit-bottom").show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button(&prev_l).clicked() {
+                if ui.button(rtl::t(&prev_l)).clicked() {
                     step = -1;
                 }
-                if ui.button(&next_l).clicked() {
+                if ui.button(rtl::t(&next_l)).clicked() {
                     step = 1;
                 }
                 if ui
-                    .add_enabled(!unused, egui::Button::new(&online_l))
+                    .add_enabled(!unused, egui::Button::new(rtl::t(&online_l)))
                     .clicked()
                 {
                     online_click = true;
                 }
                 ui.label(
-                    egui::RichText::new(self.i18n.t("edit-nav-keys"))
+                    egui::RichText::new(rtl::v(ui, self.i18n.t("edit-nav-keys")))
                         .weak()
                         .small(),
                 );
@@ -8710,11 +9226,11 @@ impl XimodApp {
                         let col = egui::Color32::from_rgb(r, g, b);
                         let text = format!("{}  {key}", legends[st.index()]);
                         let rich = if *st == cur_status {
-                            egui::RichText::new(text).strong()
+                            egui::RichText::new(rtl::t(text)).strong()
                         } else {
-                            egui::RichText::new(text)
+                            egui::RichText::new(rtl::t(text))
                         };
-                        let mut btn = egui::Button::new(rich);
+                        let mut btn = egui::Button::new(rtl::t(rich));
                         if *st == cur_status {
                             btn = btn
                                 .fill(col)
@@ -8729,11 +9245,11 @@ impl XimodApp {
                 });
             });
             let hint_text = if is_msg {
-                egui::RichText::new(&hint).color(ui.visuals().warn_fg_color)
+                egui::RichText::new(rtl::t(&hint)).color(ui.visuals().warn_fg_color)
             } else {
-                egui::RichText::new(&hint).weak().small()
+                egui::RichText::new(rtl::t(&hint)).weak().small()
             };
-            ui.label(hint_text);
+            ui.label(rtl::v(ui, hint_text));
             ui.add_space(2.0);
         });
         // The bottom panel moves the cursor, not the maximum rectangle the
@@ -8777,10 +9293,15 @@ impl XimodApp {
         }
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(egui::RichText::new(&ident).monospace()).truncate());
+            ui.add(
+                egui::Label::new(egui::RichText::new(rtl::v(ui, &ident)).monospace()).truncate(),
+            );
         });
         if unused {
-            ui.colored_label(ui.visuals().error_fg_color, self.i18n.t("edit-unused"));
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                rtl::v(ui, self.i18n.t("edit-unused")),
+            );
         }
 
         // ---- Source (read-only, selectable) and Translation. ----
@@ -8807,7 +9328,7 @@ impl XimodApp {
                 self.i18n.t_arg(key, "lang", &self.i18n.display_name(code))
             }
         };
-        ui.strong(lang_label("edit-source", &src_lang));
+        ui.strong(rtl::v(ui, lang_label("edit-source", &src_lang)));
         // E-08: the columns written from right to left.
         let src_rtl = crate::text::bidi::language_is_rtl(&src_lang);
         let dst_rtl = crate::text::bidi::language_is_rtl(&dst_lang);
@@ -8872,14 +9393,20 @@ impl XimodApp {
                     // the Source area.
                     crate::ui::menus::context_menu(&output.response, |ui| {
                         if ui
-                            .add(egui::Button::new(&concord_label).shortcut_text(&concord_key))
+                            .add(
+                                egui::Button::new(rtl::t(&concord_label))
+                                    .shortcut_text(rtl::t(&concord_key)),
+                            )
                             .clicked()
                         {
                             src_concord = true;
                             ui.close();
                         }
                         if ui
-                            .add(egui::Button::new(&glossary_label).shortcut_text(&glossary_key))
+                            .add(
+                                egui::Button::new(rtl::t(&glossary_label))
+                                    .shortcut_text(rtl::t(&glossary_key)),
+                            )
                             .clicked()
                         {
                             src_glossary = true;
@@ -8889,7 +9416,7 @@ impl XimodApp {
                 });
         });
         ui.add_space(4.0);
-        ui.strong(lang_label("edit-trans", &dst_lang));
+        ui.strong(rtl::v(ui, lang_label("edit-trans", &dst_lang)));
         // E-08 (D-119): egui does not yet place its cursor in an Arabic or
         // Hebrew text; the field keeps the logical order and the Aperçu
         // line above it shows the text as it will be read.
@@ -8902,11 +9429,11 @@ impl XimodApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            egui::RichText::new(self.i18n.t("edit-preview"))
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("edit-preview")))
                                 .weak()
                                 .small(),
                         )
-                        .on_hover_text(self.i18n.t("edit-preview-tip"));
+                        .on_hover_text(rtl::tip(self.i18n.t("edit-preview-tip")));
                         egui::ScrollArea::vertical()
                             .id_salt(("ximod-edit-preview", line))
                             .max_height(row_h * 3.0 + 4.0)
@@ -8934,6 +9461,8 @@ impl XimodApp {
             formid,
             has_trans,
             has_review: !self.docs[active].tm.entries[line].review.is_empty(),
+            has_perso: !self.docs[active].tm.entries[line].perso.is_empty(),
+            perso_on: self.docs[active].tm.entries[line].perso_on,
             is_book,
             sel_count: 1,
             is_info: rec == "INFO",
@@ -8951,7 +9480,10 @@ impl XimodApp {
                     .id_salt(("ximod-edit-tr", line))
                     .show(ui, |ui| {
                         if unused {
-                            ui.add(egui::Label::new(egui::RichText::new(&e.source).weak()).wrap());
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(rtl::v(ui, &e.source)).weak())
+                                    .wrap(),
+                            );
                             return;
                         }
                         let font = egui::TextStyle::Body.resolve(ui.style());
@@ -9041,13 +9573,13 @@ impl XimodApp {
             (self.counter_text(&r), r.level(), r.bad_newline)
         };
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            let text = egui::RichText::new(counter).small();
+            let text = egui::RichText::new(rtl::t(counter)).small();
             let text = match level {
                 crate::length::Level::Ok => text.weak(),
                 crate::length::Level::Near => text.color(ui.visuals().warn_fg_color),
                 crate::length::Level::Over => text.color(ui.visuals().error_fg_color).strong(),
             };
-            ui.label(text);
+            ui.label(rtl::v(ui, text));
             if bad_nl {
                 ui.label(
                     egui::RichText::new("[!]")
@@ -9055,17 +9587,17 @@ impl XimodApp {
                         .color(ui.visuals().warn_fg_color)
                         .strong(),
                 )
-                .on_hover_text(self.i18n.t_arg(
+                .on_hover_text(rtl::tip(self.i18n.t_arg(
                     "len-newline-tip",
                     "field",
                     &format!("{rec}:{fld}"),
-                ));
+                )));
             }
         });
 
         // The Relecture field (A-17), when the column shows.
         if self.config.show_review && !unused {
-            ui.label(egui::RichText::new(self.i18n.t("col-review")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("col-review"))).strong());
             let review_id = egui::Id::unique(("ximod-edit-review", line));
             let doc = &mut self.docs[active];
             let e = &mut doc.tm.entries[line];
@@ -9087,6 +9619,94 @@ impl XimodApp {
                 doc.undo.touch();
             }
         }
+        // The Perso field (B-26), when the column shows or the line has one.
+        let has_perso = !self.docs[active].tm.entries[line].perso.is_empty();
+        if (self.config.show_perso || has_perso) && !unused {
+            let used = crate::perso::uses(&self.docs[active].tm.entries[line]);
+            let title = if used {
+                self.i18n
+                    .dash(&self.i18n.t("col-perso"), &self.i18n.t("perso-used-badge"))
+            } else {
+                self.i18n.t("col-perso")
+            };
+            ui.label(egui::RichText::new(rtl::v(ui, title)).strong());
+            let perso_id = egui::Id::unique(("ximod-edit-perso", line));
+            let doc = &mut self.docs[active];
+            let e = &mut doc.tm.entries[line];
+            let resp = ui.add(
+                egui::TextEdit::multiline(&mut e.perso)
+                    .id(perso_id)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(2),
+            );
+            if resp.gained_focus() {
+                out.perso_focus_gained = Some(line);
+            }
+            if resp.lost_focus() {
+                out.perso_focus_lost = Some(line);
+            }
+            if resp.changed() {
+                doc.undo.touch();
+            }
+        }
+        // The fields of the variants (B-27), with « = Traduction ».
+        let names = Self::variant_names(&self.docs[active].tm.meta);
+        let mut copy_variant: Option<usize> = None;
+        if !unused {
+            for (vi, name) in names.iter().enumerate() {
+                let e = &self.docs[active].tm.entries[line];
+                let has = e.variants.contains_key(name);
+                if !self.config.show_variants && !has {
+                    continue;
+                }
+                let stale = crate::variants::is_stale(e, name);
+                let eq_l = self.i18n.t("variant-eq-trans");
+                let stale_l = self.i18n.t("variant-stale-tip");
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(rtl::v(ui, name)).strong());
+                    if stale {
+                        ui.colored_label(ui.visuals().warn_fg_color, crate::icons::WARNING)
+                            .on_hover_text(rtl::tip(&stale_l));
+                    }
+                    if ui.small_button(rtl::t(&eq_l)).clicked() {
+                        copy_variant = Some(vi);
+                    }
+                });
+                let doc = &mut self.docs[active];
+                let e = &mut doc.tm.entries[line];
+                let mut buf = e.variants.get(name).cloned().unwrap_or_default();
+                let resp = ui.add(
+                    egui::TextEdit::multiline(&mut buf)
+                        .id(egui::Id::unique((
+                            "ximod-edit-variant",
+                            name.as_str(),
+                            line,
+                        )))
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(2),
+                );
+                if resp.changed() {
+                    if buf.is_empty() {
+                        e.variants.remove(name);
+                    } else {
+                        e.variants.insert(name.clone(), buf);
+                    }
+                    doc.undo.touch();
+                }
+                if resp.gained_focus() {
+                    out.variant_focus_gained = Some((line, name.clone()));
+                }
+                if resp.lost_focus() {
+                    out.variant_focus_lost = Some((line, name.clone()));
+                }
+            }
+        }
+        if let Some(vi) = copy_variant {
+            self.variant_command(app_variants::VariantCmd::CopyTrans, vi, &[line]);
+        }
+        // The tags of the line (B-24): its pills, × to take one off, a field
+        // to pose one, the question of « En attente de réponse ».
+        self.edit_window_tags(ui, active, line);
         // Edit session of the Translation area (A-01), like a grid cell.
         if let Some(idx) = out.focus_lost
             && self
@@ -9109,6 +9729,11 @@ impl XimodApp {
         if let Some(idx) = out.review_focus_gained {
             self.open_review_session(idx);
         }
+        self.perso_session_events((out.perso_focus_gained, out.perso_focus_lost), active);
+        self.variant_session_events(
+            out.variant_focus_gained.clone(),
+            out.variant_focus_lost.clone(),
+        );
         if out.undo_requested {
             self.do_undo();
         }
@@ -9153,9 +9778,9 @@ impl XimodApp {
                     EditTab::Dialogue => self.i18n.t("edit-tab-dialogue"),
                     EditTab::History => self.i18n.t("edit-tab-history"),
                 };
-                let mut resp = ui.selectable_label(win.tab == tab, label);
+                let mut resp = ui.selectable_label(win.tab == tab, rtl::t(label));
                 if tab == EditTab::Common {
-                    resp = resp.on_hover_text(&common_tip);
+                    resp = resp.on_hover_text(rtl::tip(&common_tip));
                 }
                 if resp.clicked() {
                     win.tab = tab;
@@ -9202,30 +9827,36 @@ impl XimodApp {
                         ui.visuals().error_fg_color,
                     );
                     if report.nothing_to_compare {
-                        ui.label(egui::RichText::new(self.i18n.t("alias-none")).weak());
+                        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("alias-none"))).weak());
                     } else if report.is_clean() {
-                        ui.colored_label(ok_c, self.i18n.t("alias-ok"));
+                        ui.colored_label(ok_c, rtl::v(ui, self.i18n.t("alias-ok")));
                     } else {
                         for t in &report.missing_tags {
-                            ui.colored_label(err_c, self.i18n.t_arg("alias-missing", "tag", t));
+                            ui.colored_label(
+                                err_c,
+                                rtl::v(ui, self.i18n.t_arg("alias-missing", "tag", t)),
+                            );
                         }
                         for t in &report.unknown_tags {
-                            ui.colored_label(err_c, self.i18n.t_arg("alias-unknown", "tag", t));
+                            ui.colored_label(
+                                err_c,
+                                rtl::v(ui, self.i18n.t_arg("alias-unknown", "tag", t)),
+                            );
                         }
                         for n in &report.missing_numbers {
                             ui.colored_label(
                                 err_c,
-                                self.i18n.t_arg("alias-number-missing", "n", n),
+                                rtl::v(ui, self.i18n.t_arg("alias-number-missing", "n", n)),
                             );
                         }
                         for n in &report.unknown_numbers {
                             ui.colored_label(
                                 err_c,
-                                self.i18n.t_arg("alias-number-unknown", "n", n),
+                                rtl::v(ui, self.i18n.t_arg("alias-number-unknown", "n", n)),
                             );
                         }
                         if report.order_differs {
-                            ui.colored_label(warn_c, self.i18n.t("alias-order"));
+                            ui.colored_label(warn_c, rtl::v(ui, self.i18n.t("alias-order")));
                         }
                     }
                     let tags_bad = !report.missing_tags.is_empty()
@@ -9238,7 +9869,7 @@ impl XimodApp {
                         if ui
                             .add_enabled(
                                 tags_bad && !unused,
-                                egui::Button::new(self.i18n.t("alias-fix")),
+                                egui::Button::new(rtl::t(self.i18n.t("alias-fix"))),
                             )
                             .clicked()
                         {
@@ -9247,7 +9878,7 @@ impl XimodApp {
                         if ui
                             .add_enabled(
                                 nums_bad && !unused,
-                                egui::Button::new(self.i18n.t("alias-fix-numbers")),
+                                egui::Button::new(rtl::t(self.i18n.t("alias-fix-numbers"))),
                             )
                             .clicked()
                         {
@@ -9259,7 +9890,7 @@ impl XimodApp {
                     let doc = &self.docs[active];
                     // Provenance of the translation (B-02).
                     if let Some(tip) = self.origin_tip(doc, line) {
-                        ui.label(egui::RichText::new(tip).weak().small());
+                        ui.label(egui::RichText::new(rtl::v(ui, tip)).weak().small());
                     }
                     // The comment (C-03, R-C03-05): the author's, then the
                     // generated text when the dialogue map is built.
@@ -9273,10 +9904,9 @@ impl XimodApp {
                         if !text.is_empty() {
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(self.i18n.t_arg(
-                                        "edit-comment-label",
-                                        "text",
-                                        &text,
+                                    egui::RichText::new(rtl::v(
+                                        ui,
+                                        self.i18n.t_arg("edit-comment-label", "text", &text),
                                     ))
                                     .small(),
                                 )
@@ -9285,12 +9915,18 @@ impl XimodApp {
                         }
                     }
                     if formid == 0 {
-                        ui.label(egui::RichText::new(self.i18n.t("edit-record-no-id")).weak());
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("edit-record-no-id")))
+                                .weak(),
+                        );
                         return;
                     }
                     let sibs = ew::record_siblings(&doc.tm.entries, line);
                     if sibs.is_empty() {
-                        ui.label(egui::RichText::new(self.i18n.t("edit-record-empty")).weak());
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("edit-record-empty")))
+                                .weak(),
+                        );
                         return;
                     }
                     let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
@@ -9317,7 +9953,7 @@ impl XimodApp {
                                     );
                                     ui.painter().rect_filled(rect, 2.0, col);
                                     ui.add(
-                                        egui::Label::new(&legends[st.index()])
+                                        egui::Label::new(rtl::v(ui, &legends[st.index()]))
                                             .truncate()
                                             .selectable(false),
                                     );
@@ -9328,20 +9964,23 @@ impl XimodApp {
                                     } else {
                                         o.field_sig.clone()
                                     };
-                                    if ui.link(egui::RichText::new(fld_l).monospace()).clicked() {
+                                    if ui
+                                        .link(egui::RichText::new(rtl::t(fld_l)).monospace())
+                                        .clicked()
+                                    {
                                         go = Some(i);
                                     }
                                 });
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(ew::one_line(&o.source, 200))
+                                        egui::Label::new(rtl::v(ui, ew::one_line(&o.source, 200)))
                                             .truncate()
                                             .selectable(false),
                                     );
                                 });
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(ew::one_line(&o.trans, 200))
+                                        egui::Label::new(rtl::v(ui, ew::one_line(&o.trans, 200)))
                                             .truncate()
                                             .selectable(false),
                                     );
@@ -9783,7 +10422,7 @@ impl XimodApp {
         let mut close = false;
         let lw = 110.0;
         let field_w = (ui.available_width() - lw - 40.0).max(200.0);
-        ui.label(egui::RichText::new(t("replace-or-rule")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, t("replace-or-rule"))).strong());
 
         // 1 — pattern and replacement, each with its history.
         for which in 0..2 {
@@ -9795,7 +10434,7 @@ impl XimodApp {
                 };
                 ui.add_sized(
                     [lw, ui.spacing().interact_size.y],
-                    egui::Label::new(egui::RichText::new(label).strong()),
+                    egui::Label::new(egui::RichText::new(rtl::v(ui, label)).strong()),
                 );
                 let (text, history) = if which == 0 {
                     (&mut self.replace.find, &self.replace.find_history)
@@ -9832,7 +10471,7 @@ impl XimodApp {
                 ui.add_enabled_ui(!history.is_empty(), |ui| {
                     ui.menu_button(crate::icons::CARET_DOWN, |ui| {
                         for h in history.iter() {
-                            if ui.button(h).clicked() {
+                            if ui.button(rtl::t(h)).clicked() {
                                 pick = Some(h.clone());
                                 ui.close();
                             }
@@ -9851,11 +10490,11 @@ impl XimodApp {
         let mut recompile = false;
         ui.columns(2, |cols| {
             cols[0].group(|ui| {
-                ui.strong(t("filter-in"));
+                ui.strong(rtl::v(ui, t("filter-in")));
                 ui.horizontal_wrapped(|ui| {
                     for tg in Target::ALL {
                         if ui
-                            .radio_value(&mut self.replace.target, tg, t(tg.i18n_key()))
+                            .radio_value(&mut self.replace.target, tg, rtl::t(t(tg.i18n_key())))
                             .changed()
                         {
                             recompile = true;
@@ -9864,7 +10503,7 @@ impl XimodApp {
                 });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label(t("replace-scope"));
+                    ui.label(rtl::v(ui, t("replace-scope")));
                     let n_view = self.visible.len();
                     let n_sel = self.selection.targets().len();
                     let label = |s: Scope| match s {
@@ -9873,11 +10512,11 @@ impl XimodApp {
                         Scope::Selection => self.i18n.paren(&t(s.i18n_key()), &n_sel.to_string()),
                     };
                     egui::ComboBox::from_id_salt("ximod-replace-scope")
-                        .selected_text(label(self.replace.scope))
+                        .selected_text(rtl::t(label(self.replace.scope)))
                         .show_field(ui, |ui| {
                             for s in Scope::ALL {
                                 if ui
-                                    .selectable_value(&mut self.replace.scope, s, label(s))
+                                    .selectable_value(&mut self.replace.scope, s, rtl::t(label(s)))
                                     .changed()
                                 {
                                     self.replace.preview_key = None;
@@ -9887,27 +10526,31 @@ impl XimodApp {
                 });
             });
             cols[1].group(|ui| {
-                ui.strong(t("replace-options"));
+                ui.strong(rtl::v(ui, t("replace-options")));
                 if ui
-                    .checkbox(&mut self.replace.case_sensitive, t("replace-case"))
+                    .checkbox(&mut self.replace.case_sensitive, rtl::t(t("replace-case")))
                     .changed()
                 {
                     recompile = true;
                 }
                 if ui
-                    .checkbox(&mut self.replace.whole, t("replace-whole"))
+                    .checkbox(&mut self.replace.whole, rtl::t(t("replace-whole")))
                     .changed()
                 {
                     recompile = true;
                 }
                 ui.horizontal(|ui| {
-                    ui.label(t("replace-mode"));
+                    ui.label(rtl::v(ui, t("replace-mode")));
                     egui::ComboBox::from_id_salt("ximod-replace-mode")
-                        .selected_text(t(self.replace.mode.i18n_key()))
+                        .selected_text(rtl::t(t(self.replace.mode.i18n_key())))
                         .show_field(ui, |ui| {
                             for m in Mode::ALL {
                                 if ui
-                                    .selectable_value(&mut self.replace.mode, m, t(m.i18n_key()))
+                                    .selectable_value(
+                                        &mut self.replace.mode,
+                                        m,
+                                        rtl::t(t(m.i18n_key())),
+                                    )
                                     .changed()
                                 {
                                     recompile = true;
@@ -9915,7 +10558,11 @@ impl XimodApp {
                             }
                         });
                 });
-                ui.label(egui::RichText::new(t("replace-mode-hint")).weak().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, t("replace-mode-hint")))
+                        .weak()
+                        .small(),
+                );
             });
         });
         if recompile {
@@ -9929,12 +10576,12 @@ impl XimodApp {
             if let Some(err) = &self.replace.error {
                 ui.colored_label(
                     ui.visuals().error_fg_color,
-                    self.i18n.t_arg("filter-regex-error", "error", err),
+                    rtl::v(ui, self.i18n.t_arg("filter-regex-error", "error", err)),
                 );
             } else if self.replace.matcher.is_none() {
-                ui.label(egui::RichText::new(t("replace-type-hint")).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, t("replace-type-hint"))).weak());
             } else if self.replace.preview.lines == 0 {
-                ui.label(egui::RichText::new(t("replace-none")).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, t("replace-none"))).weak());
             } else {
                 let p = &self.replace.preview;
                 let (before, after) = p
@@ -9948,27 +10595,37 @@ impl XimodApp {
                     })
                     .unwrap_or_default();
                 ui.add(
-                    egui::Label::new(self.i18n.t_args(
-                        "replace-preview",
-                        &[
-                            ("n", &p.occurrences.to_string()),
-                            ("m", &p.lines.to_string()),
-                            ("before", &before),
-                            ("after", &after),
-                        ],
+                    egui::Label::new(rtl::v(
+                        ui,
+                        self.i18n.t_args(
+                            "replace-preview",
+                            &[
+                                ("n", &p.occurrences.to_string()),
+                                ("m", &p.lines.to_string()),
+                                ("before", &before),
+                                ("after", &after),
+                            ],
+                        ),
                     ))
                     .wrap(),
                 );
             }
             if !self.replace.target.replaceable() {
-                ui.label(egui::RichText::new(t("replace-readonly")).weak().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, t("replace-readonly")))
+                        .weak()
+                        .small(),
+                );
             }
         });
         ui.add_space(4.0);
 
         // 4 — special characters.
         if ui
-            .checkbox(&mut self.config.show_special_chars, t("opt-special-chars"))
+            .checkbox(
+                &mut self.config.show_special_chars,
+                rtl::t(t("opt-special-chars")),
+            )
             .changed()
         {
             let _ = self.config.save();
@@ -9983,12 +10640,12 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     self.replace.matcher.is_some(),
-                    egui::Button::new(t("replace-next")).shortcut_text(key_text(
+                    egui::Button::new(rtl::t(t("replace-next"))).shortcut_text(rtl::t(key_text(
                         ui.ctx(),
                         &self.i18n,
                         egui::Modifiers::NONE,
                         egui::Key::F3,
-                    )),
+                    ))),
                 )
                 .clicked()
             {
@@ -9997,39 +10654,39 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     self.replace.matcher.is_some(),
-                    egui::Button::new(t("replace-prev")).shortcut_text(key_text(
+                    egui::Button::new(rtl::t(t("replace-prev"))).shortcut_text(rtl::t(key_text(
                         ui.ctx(),
                         &self.i18n,
                         egui::Modifiers::SHIFT,
                         egui::Key::F3,
-                    )),
+                    ))),
                 )
                 .clicked()
             {
                 action = Some(2);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(t("btn-close")).clicked() {
+                if ui.button(rtl::t(t("btn-close"))).clicked() {
                     close = true;
                 }
                 let r = ui.add_enabled(
                     can,
-                    egui::Button::new(egui::RichText::new(t("replace-all")).strong()),
+                    egui::Button::new(egui::RichText::new(rtl::t(t("replace-all"))).strong()),
                 );
                 if (if can {
                     r
                 } else {
-                    r.on_disabled_hover_text(&readonly)
+                    r.on_disabled_hover_text(rtl::tip(&readonly))
                 })
                 .clicked()
                 {
                     action = Some(4);
                 }
-                let r = ui.add_enabled(can, egui::Button::new(t("replace-one")));
+                let r = ui.add_enabled(can, egui::Button::new(rtl::t(t("replace-one"))));
                 if (if can {
                     r
                 } else {
-                    r.on_disabled_hover_text(&readonly)
+                    r.on_disabled_hover_text(rtl::tip(&readonly))
                 })
                 .clicked()
                 {
@@ -10038,7 +10695,7 @@ impl XimodApp {
             });
         });
         if let Some(msg) = &self.replace.message {
-            ui.label(egui::RichText::new(msg).small());
+            ui.label(egui::RichText::new(rtl::v(ui, msg)).small());
         }
         match action {
             Some(1) => self.replace_step(1),
@@ -10544,12 +11201,12 @@ impl XimodApp {
         // 1 — checks, 2 — scope.
         ui.columns(2, |cols| {
             cols[0].group(|ui| {
-                ui.strong(t("quality-checks"));
+                ui.strong(rtl::v(ui, t("quality-checks")));
                 let mut set = self.quality_checks();
                 let mut changed = false;
                 for c in Check::ALL {
                     let mut on = set.contains(&c);
-                    if ui.checkbox(&mut on, t(c.i18n_key())).changed() {
+                    if ui.checkbox(&mut on, rtl::t(t(c.i18n_key()))).changed() {
                         changed = true;
                         if on {
                             set.push(c);
@@ -10565,22 +11222,26 @@ impl XimodApp {
                 }
             });
             cols[1].group(|ui| {
-                ui.strong(t("replace-scope"));
+                ui.strong(rtl::v(ui, t("replace-scope")));
                 for s in Scope::ALL {
-                    ui.radio_value(&mut self.quality.scope, s, t(s.i18n_key()));
+                    ui.radio_value(&mut self.quality.scope, s, rtl::t(t(s.i18n_key())));
                 }
-                ui.label(egui::RichText::new(t("quality-hint")).weak().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, t("quality-hint")))
+                        .weak()
+                        .small(),
+                );
                 ui.add_space(6.0);
                 let running = self.quality.job.is_some();
                 if ui
                     .add_enabled(
                         !running,
-                        egui::Button::new(egui::RichText::new(t("quality-run")).strong())
-                            .shortcut_text(cmd_text(
+                        egui::Button::new(egui::RichText::new(rtl::t(t("quality-run"))).strong())
+                            .shortcut_text(rtl::t(cmd_text(
                                 ui.ctx(),
                                 crate::shortcuts::Cmd::Quality,
                                 &self.i18n,
-                            )),
+                            ))),
                     )
                     .clicked()
                 {
@@ -10620,12 +11281,16 @@ impl XimodApp {
             .show_separator_line(false)
             .show(ui, |ui| {
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(t("quality-table-hint")).weak().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, t("quality-table-hint")))
+                        .weak()
+                        .small(),
+                );
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(
                             !sel_lines.is_empty(),
-                            egui::Button::new(t("quality-fix-aliases")),
+                            egui::Button::new(rtl::t(t("quality-fix-aliases"))),
                         )
                         .clicked()
                     {
@@ -10634,14 +11299,14 @@ impl XimodApp {
                     if ui
                         .add_enabled(
                             !sel_lines.is_empty(),
-                            egui::Button::new(t("quality-fix-numbers")),
+                            egui::Button::new(rtl::t(t("quality-fix-numbers"))),
                         )
                         .clicked()
                     {
                         fix = Some(false);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(t("btn-close")).clicked() {
+                        if ui.button(rtl::t(t("btn-close"))).clicked() {
                             close = true;
                         }
                     });
@@ -10654,7 +11319,7 @@ impl XimodApp {
             .message
             .clone()
             .unwrap_or_else(|| t("quality-not-run"));
-        ui.strong(msg);
+        ui.strong(rtl::v(ui, msg));
         let headers = [
             t("quality-col-line"),
             t("quality-col-edid"),
@@ -10729,7 +11394,8 @@ impl XimodApp {
                                 if ui
                                     .add(
                                         egui::Button::new(
-                                            egui::RichText::new(format!("{title}{mark}")).strong(),
+                                            egui::RichText::new(rtl::t(format!("{title}{mark}")))
+                                                .strong(),
                                         )
                                         .frame(false),
                                     )
@@ -10746,27 +11412,35 @@ impl XimodApp {
                             row.set_selected(selected.contains(&r));
                             let (line, edid, check, detail, is_group) = &texts[r];
                             row.col(|ui| {
-                                ui.label(line);
+                                ui.label(rtl::v(ui, line));
                             });
                             row.col(|ui| {
                                 // E-08: a source quoted in visual order.
                                 let t = if crate::text::bidi::has_rtl(edid) {
                                     crate::ui::bidi::ui_line_text(ui, edid)
                                 } else {
-                                    egui::RichText::new(edid).monospace().into()
+                                    egui::RichText::new(rtl::t(edid)).monospace().into()
                                 };
-                                ui.add(egui::Label::new(t).truncate().selectable(false));
+                                ui.add(
+                                    egui::Label::new(rtl::v(ui, t)).truncate().selectable(false),
+                                );
                             });
                             row.col(|ui| {
-                                ui.add(egui::Label::new(check).truncate().selectable(false));
+                                ui.add(
+                                    egui::Label::new(rtl::v(ui, check))
+                                        .truncate()
+                                        .selectable(false),
+                                );
                             });
                             row.col(|ui| {
-                                if *is_group && ui.small_button(&unify_l).clicked() {
+                                if *is_group && ui.small_button(rtl::t(&unify_l)).clicked() {
                                     unify = Some(r);
                                 }
                                 let t = crate::ui::bidi::ui_line_text(ui, detail);
-                                ui.add(egui::Label::new(t).truncate().selectable(false))
-                                    .on_hover_text(detail);
+                                ui.add(
+                                    egui::Label::new(rtl::v(ui, t)).truncate().selectable(false),
+                                )
+                                .on_hover_text(rtl::tip(detail));
                             });
                             let resp = row.response();
                             if resp.clicked() {
@@ -10873,7 +11547,7 @@ impl XimodApp {
             return false;
         };
         // The settings of the file the header keeps (D-09, C-08).
-        match crate::mod_dict::write(&crate::mod_dict::Write {
+        match crate::mod_dict::write_report(&crate::mod_dict::Write {
             entries: &doc.tm.entries,
             rules: doc.tm.meta.rules.clone(),
             rules_off: doc.tm.meta.rules_off.clone(),
@@ -10884,8 +11558,26 @@ impl XimodApp {
             ident: ident.as_ref(),
             backup_copies: self.config.backup_copies,
             old_months: self.config.old_data_months,
+            variants: doc.tm.meta.variants.clone(),
+            common: doc.tm.meta.common.clone(),
+            tags: doc.tm.meta.tags.clone(),
         }) {
-            Ok(n) => {
+            Ok(w) => {
+                let n = w.rows;
+                // The copy of the format 4 kept before the first rewrite
+                // (D-98), in the journal.
+                if let Some(copy) = &w.kept_f4 {
+                    let msg = self
+                        .i18n
+                        .t_arg("dict-f4-kept", "file", &copy.display().to_string());
+                    let doc_name = self.journal_doc_name(idx);
+                    self.journal_for(
+                        crate::journal::Level::Info,
+                        crate::journal::Kind::Save,
+                        doc_name.as_deref(),
+                        &msg,
+                    );
+                }
                 // The history goes with the mod's dictionary (A-18, D-46).
                 self.save_history(idx, &out);
                 let msg = self.i18n.t_args(
@@ -11012,6 +11704,12 @@ impl XimodApp {
                 self.i18n.t("menu-columns-provenance"),
                 self.config.show_provenance,
             ),
+            (self.i18n.t("menu-columns-perso"), self.config.show_perso),
+            (
+                self.i18n.t("menu-columns-variants"),
+                self.config.show_variants,
+            ),
+            (self.i18n.t("menu-columns-tags"), self.config.show_tags),
             // A-16: not a column, but the cells' tooltips.
             (
                 self.i18n.t("menu-columns-rich-tooltips"),
@@ -11031,7 +11729,17 @@ impl XimodApp {
                 self.config.show_review = !self.config.show_review;
             }
             3 => self.config.show_provenance = !self.config.show_provenance,
-            4 => self.config.rich_tooltips = !self.config.rich_tooltips,
+            4 => {
+                // A Perso being typed is closed with its cell (B-26).
+                self.close_edit_session();
+                self.config.show_perso = !self.config.show_perso;
+            }
+            5 => {
+                self.close_edit_session();
+                self.config.show_variants = !self.config.show_variants;
+            }
+            6 => self.config.show_tags = !self.config.show_tags,
+            7 => self.config.rich_tooltips = !self.config.rich_tooltips,
             _ => return,
         }
         let _ = self.config.save();
@@ -11141,22 +11849,22 @@ impl XimodApp {
         // The confirmation on Fermer with changes (F-04).
         if self.dicts.confirm_close {
             let mut choice: Option<u8> = None;
-            egui::Window::new(self.i18n.t("dicts-unsaved-title"))
+            egui::Window::new(rtl::t(self.i18n.t("dicts-unsaved-title")))
                 .collapsible(false)
                 .resizable(false)
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ui.ctx(), |ui| {
-                    ui.label(self.i18n.t("dicts-unsaved"));
+                    ui.label(rtl::v(ui, self.i18n.t("dicts-unsaved")));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button(self.i18n.t("btn-save")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("btn-save"))).clicked() {
                             choice = Some(1);
                         }
-                        if ui.button(self.i18n.t("dicts-discard")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("dicts-discard"))).clicked() {
                             choice = Some(2);
                         }
-                        if ui.button(self.i18n.t("btn-cancel")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() {
                             choice = Some(3);
                         }
                     });
@@ -11181,9 +11889,12 @@ impl XimodApp {
         }
 
         ui.horizontal(|ui| {
-            ui.strong(self.i18n.t_arg("dicts-document", "file", &file_name));
+            ui.strong(rtl::v(
+                ui,
+                self.i18n.t_arg("dicts-document", "file", &file_name),
+            ));
             ui.label(
-                egui::RichText::new(self.i18n.t("dicts-hint"))
+                egui::RichText::new(rtl::v(ui, self.i18n.t("dicts-hint")))
                     .weak()
                     .small(),
             );
@@ -11232,9 +11943,9 @@ impl XimodApp {
                                         } else {
                                             format!("{} — {}", role_labels[&g.role], folder)
                                         };
-                                        let rich = egui::RichText::new(text).strong();
+                                        let rich = egui::RichText::new(rtl::t(text)).strong();
                                         let rich = if g.enabled { rich } else { rich.weak() };
-                                        if ui.selectable_label(g_sel, rich).clicked() {
+                                        if ui.selectable_label(g_sel, rtl::t(rich)).clicked() {
                                             select = Some(Selection::Group(g.role));
                                         }
                                     });
@@ -11242,9 +11953,10 @@ impl XimodApp {
                                         ui.horizontal(|ui| {
                                             ui.add_space(26.0);
                                             ui.label(
-                                                egui::RichText::new(
+                                                egui::RichText::new(rtl::v(
+                                                    ui,
                                                     self.i18n.t("dicts-empty-group"),
-                                                )
+                                                ))
                                                 .weak()
                                                 .small(),
                                             );
@@ -11276,13 +11988,13 @@ impl XimodApp {
                                             } else {
                                                 n.name()
                                             };
-                                            let rich = egui::RichText::new(label);
+                                            let rich = egui::RichText::new(rtl::t(label));
                                             let rich = if n.enabled && g.enabled {
                                                 rich
                                             } else {
                                                 rich.weak()
                                             };
-                                            let resp = ui.selectable_label(n_sel, rich);
+                                            let resp = ui.selectable_label(n_sel, rtl::t(rich));
                                             if resp.clicked() {
                                                 select =
                                                     Some(Selection::Node(g.role, n.path.clone()));
@@ -11315,7 +12027,11 @@ impl XimodApp {
                                                             .i18n
                                                             .dot(&s, &self.i18n.t("dicts-added"));
                                                     }
-                                                    ui.label(egui::RichText::new(s).weak().small());
+                                                    ui.label(
+                                                        egui::RichText::new(rtl::v(ui, s))
+                                                            .weak()
+                                                            .small(),
+                                                    );
                                                 },
                                             );
                                         });
@@ -11333,7 +12049,9 @@ impl XimodApp {
                                             if ui
                                                 .selectable_label(
                                                     d_sel,
-                                                    egui::RichText::new(text).weak().small(),
+                                                    egui::RichText::new(rtl::t(text))
+                                                        .weak()
+                                                        .small(),
                                                 )
                                                 .clicked()
                                             {
@@ -11354,11 +12072,11 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         has_sel,
-                        egui::Button::new(format!(
+                        egui::Button::new(rtl::t(format!(
                             "{} {}",
                             crate::icons::ARROW_UP,
                             i18n_t(self, "dicts-up")
-                        ))
+                        )))
                         .min_size([right_w, 0.0].into()),
                     )
                     .clicked()
@@ -11368,11 +12086,11 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         has_sel,
-                        egui::Button::new(format!(
+                        egui::Button::new(rtl::t(format!(
                             "{} {}",
                             crate::icons::ARROW_DOWN,
                             i18n_t(self, "dicts-down")
-                        ))
+                        )))
                         .min_size([right_w, 0.0].into()),
                     )
                     .clicked()
@@ -11382,7 +12100,7 @@ impl XimodApp {
                 ui.add_space(8.0);
                 if ui
                     .add(
-                        egui::Button::new(i18n_t(self, "dicts-add-file"))
+                        egui::Button::new(rtl::t(i18n_t(self, "dicts-add-file")))
                             .min_size([right_w, 0.0].into()),
                     )
                     .clicked()
@@ -11391,7 +12109,7 @@ impl XimodApp {
                 }
                 if ui
                     .add(
-                        egui::Button::new(i18n_t(self, "dicts-add-dir"))
+                        egui::Button::new(rtl::t(i18n_t(self, "dicts-add-dir")))
                             .min_size([right_w, 0.0].into()),
                     )
                     .clicked()
@@ -11402,10 +12120,10 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         removable,
-                        egui::Button::new(i18n_t(self, "dicts-remove"))
+                        egui::Button::new(rtl::t(i18n_t(self, "dicts-remove")))
                             .min_size([right_w, 0.0].into()),
                     )
-                    .on_disabled_hover_text(i18n_t(self, "dicts-remove-tip"))
+                    .on_disabled_hover_text(rtl::tip(i18n_t(self, "dicts-remove-tip")))
                     .clicked()
                 {
                     action = Some("remove");
@@ -11416,7 +12134,7 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         is_file,
-                        egui::Button::new(i18n_t(self, "dicts-view"))
+                        egui::Button::new(rtl::t(i18n_t(self, "dicts-view")))
                             .min_size([right_w, 0.0].into()),
                     )
                     .clicked()
@@ -11426,7 +12144,7 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         is_file,
-                        egui::Button::new(i18n_t(self, "dicts-edit"))
+                        egui::Button::new(rtl::t(i18n_t(self, "dicts-edit")))
                             .min_size([right_w, 0.0].into()),
                     )
                     .clicked()
@@ -11436,10 +12154,10 @@ impl XimodApp {
                 ui.add_space(8.0);
                 if ui
                     .add(
-                        egui::Button::new(i18n_t(self, "dicts-reset"))
+                        egui::Button::new(rtl::t(i18n_t(self, "dicts-reset")))
                             .min_size([right_w, 0.0].into()),
                     )
-                    .on_hover_text(i18n_t(self, "dicts-reset-tip"))
+                    .on_hover_text(rtl::tip(i18n_t(self, "dicts-reset-tip")))
                     .clicked()
                 {
                     action = Some("reset");
@@ -11489,30 +12207,30 @@ impl XimodApp {
         ui.add_space(4.0);
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(egui::RichText::new(detail).small()).truncate());
+            ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, detail)).small()).truncate());
         });
         ui.horizontal(|ui| {
             if ui
                 .add(egui::Button::new(
-                    egui::RichText::new(self.i18n.t("dicts-apply")).strong(),
+                    egui::RichText::new(rtl::t(self.i18n.t("dicts-apply"))).strong(),
                 ))
                 .clicked()
             {
                 action = Some("apply");
             }
             ui.label(
-                egui::RichText::new(self.i18n.t("dicts-apply-hint"))
+                egui::RichText::new(rtl::v(ui, self.i18n.t("dicts-apply-hint")))
                     .weak()
                     .small(),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(self.i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-close"))).clicked() {
                     close = true;
                 }
                 if ui
                     .add_enabled(
                         self.dicts.dirty(),
-                        egui::Button::new(self.i18n.t("btn-save")),
+                        egui::Button::new(rtl::t(self.i18n.t("btn-save"))),
                     )
                     .clicked()
                 {
@@ -11887,14 +12605,14 @@ impl XimodApp {
         let mut choice: Option<u8> = None;
         if many {
             let msg = self.i18n.t_arg("personal-many", "n", &n.to_string());
-            egui::Window::new(self.i18n.t("personal-title"))
+            egui::Window::new(rtl::t(self.i18n.t("personal-title")))
                 .collapsible(false)
                 .resizable(false)
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     ui.add_space(4.0);
-                    ui.label(msg);
+                    ui.label(rtl::v(ui, msg));
                     ui.add_space(12.0);
                     let (ok, cancel) = confirm_buttons(ui, &valider, &annuler);
                     if ok {
@@ -11908,14 +12626,14 @@ impl XimodApp {
             let msg = self
                 .i18n
                 .t_arg("personal-exists", "n", &conflicts.to_string());
-            egui::Window::new(self.i18n.t("personal-exists-title"))
+            egui::Window::new(rtl::t(self.i18n.t("personal-exists-title")))
                 .collapsible(false)
                 .resizable(false)
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     ui.add_space(4.0);
-                    ui.label(msg);
+                    ui.label(rtl::v(ui, msg));
                     ui.add_space(6.0);
                     app_remember::remember_box(
                         ui,
@@ -11925,13 +12643,13 @@ impl XimodApp {
                     );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button(self.i18n.t("personal-replace")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("personal-replace"))).clicked() {
                             choice = Some(2);
                         }
-                        if ui.button(self.i18n.t("personal-keep")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("personal-keep"))).clicked() {
                             choice = Some(3);
                         }
-                        if ui.button(&annuler).clicked()
+                        if ui.button(rtl::t(&annuler)).clicked()
                             || ui.input_mut(|i| {
                                 i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                             })
@@ -12199,22 +12917,22 @@ impl XimodApp {
 
         if self.dict_editor.confirm_close {
             let mut choice: Option<u8> = None;
-            egui::Window::new(t(self, "dict-editor-unsaved-title"))
+            egui::Window::new(rtl::t(t(self, "dict-editor-unsaved-title")))
                 .collapsible(false)
                 .resizable(false)
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ui.ctx(), |ui| {
-                    ui.label(t(self, "dict-editor-unsaved"));
+                    ui.label(rtl::v(ui, t(self, "dict-editor-unsaved")));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button(t(self, "btn-save")).clicked() {
+                        if ui.button(rtl::t(t(self, "btn-save"))).clicked() {
                             choice = Some(1);
                         }
-                        if ui.button(t(self, "dicts-discard")).clicked() {
+                        if ui.button(rtl::t(t(self, "dicts-discard"))).clicked() {
                             choice = Some(2);
                         }
-                        if ui.button(t(self, "btn-cancel")).clicked() {
+                        if ui.button(rtl::t(t(self, "btn-cancel"))).clicked() {
                             choice = Some(3);
                         }
                     });
@@ -12244,7 +12962,7 @@ impl XimodApp {
         // Filter line.
         let now = ui.input(|i| i.time);
         ui.horizontal(|ui| {
-            ui.strong(t(self, "dict-view-filter"));
+            ui.strong(rtl::v(ui, t(self, "dict-view-filter")));
             let resp = ui
                 .add(egui::TextEdit::singleline(&mut self.dict_editor.filter).desired_width(260.0));
             if resp.changed() {
@@ -12259,9 +12977,12 @@ impl XimodApp {
                     .unwrap_or(0),
             );
             ui.label(
-                egui::RichText::new(self.i18n.t_args(
-                    "dict-editor-count",
-                    &[("shown", &shown.to_string()), ("total", &total.to_string())],
+                egui::RichText::new(rtl::v(
+                    ui,
+                    self.i18n.t_args(
+                        "dict-editor-count",
+                        &[("shown", &shown.to_string()), ("total", &total.to_string())],
+                    ),
                 ))
                 .weak(),
             );
@@ -12276,7 +12997,7 @@ impl XimodApp {
                 && ui
                     .checkbox(
                         &mut self.dict_editor.show_old,
-                        self.i18n.t_arg("dict-editor-old", "n", &n_old.to_string()),
+                        rtl::t(self.i18n.t_arg("dict-editor-old", "n", &n_old.to_string())),
                     )
                     .changed()
             {
@@ -12286,7 +13007,7 @@ impl XimodApp {
             }
             if doc_ro {
                 ui.label(
-                    egui::RichText::new(t(self, "dict-editor-readonly"))
+                    egui::RichText::new(rtl::v(ui, t(self, "dict-editor-readonly")))
                         .color(ui.visuals().warn_fg_color)
                         .small(),
                 );
@@ -12316,7 +13037,7 @@ impl XimodApp {
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(t(self, "dict-editor-source"));
+                        ui.label(rtl::v(ui, t(self, "dict-editor-source")));
                         let resp = ui.add(
                             egui::TextEdit::singleline(&mut self.dict_editor.e_source)
                                 .desired_width(300.0),
@@ -12326,7 +13047,7 @@ impl XimodApp {
                             self.dict_editor.focus_source = false;
                         }
                         enter |= resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        ui.label(t(self, "dict-editor-field"));
+                        ui.label(rtl::v(ui, t(self, "dict-editor-field")));
                         let r2 = ui.add(
                             egui::TextEdit::singleline(&mut self.dict_editor.e_field)
                                 .desired_width(110.0)
@@ -12335,13 +13056,13 @@ impl XimodApp {
                         );
                         enter |= r2.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         ui.label(
-                            egui::RichText::new(t(self, "dict-editor-field-hint"))
+                            egui::RichText::new(rtl::v(ui, t(self, "dict-editor-field-hint")))
                                 .weak()
                                 .small(),
                         );
                     });
                     ui.horizontal(|ui| {
-                        ui.label(t(self, "dict-editor-trans"));
+                        ui.label(rtl::v(ui, t(self, "dict-editor-trans")));
                         let r3 = ui.add(
                             egui::TextEdit::singleline(&mut self.dict_editor.e_trans)
                                 .desired_width(ui.available_width() - 20.0),
@@ -12357,7 +13078,7 @@ impl XimodApp {
                     if ui
                         .add_enabled(
                             !doc_ro && !show_old,
-                            egui::Button::new(t(self, "dict-editor-add")),
+                            egui::Button::new(rtl::t(t(self, "dict-editor-add"))),
                         )
                         .clicked()
                     {
@@ -12366,14 +13087,14 @@ impl XimodApp {
                     if ui
                         .add_enabled(
                             !doc_ro && sel,
-                            egui::Button::new(t(
+                            egui::Button::new(rtl::t(t(
                                 self,
                                 if show_old {
                                     "dict-editor-restore"
                                 } else {
                                     "dict-editor-replace"
                                 },
-                            )),
+                            ))),
                         )
                         .clicked()
                     {
@@ -12382,30 +13103,30 @@ impl XimodApp {
                     if ui
                         .add_enabled(
                             !doc_ro && sel,
-                            egui::Button::new(t(self, "dict-editor-delete")),
+                            egui::Button::new(rtl::t(t(self, "dict-editor-delete"))),
                         )
                         .clicked()
                     {
                         action = Some("delete");
                     }
                     ui.separator();
-                    if ui.button(t(self, "dict-editor-new")).clicked() {
+                    if ui.button(rtl::t(t(self, "dict-editor-new"))).clicked() {
                         action = Some("new");
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(t(self, "btn-close")).clicked() {
+                        if ui.button(rtl::t(t(self, "btn-close"))).clicked() {
                             close = true;
                         }
                         let dirty = self.dict_editor.doc.as_ref().is_some_and(|d| d.dirty);
                         if doc_ro {
-                            if ui.button(t(self, "dict-editor-save-as")).clicked() {
+                            if ui.button(rtl::t(t(self, "dict-editor-save-as"))).clicked() {
                                 action = Some("save-as");
                             }
                         } else if ui
                             .add_enabled(
                                 dirty,
                                 egui::Button::new(
-                                    egui::RichText::new(t(self, "btn-save")).strong(),
+                                    egui::RichText::new(rtl::t(t(self, "btn-save"))).strong(),
                                 ),
                             )
                             .clicked()
@@ -12415,10 +13136,10 @@ impl XimodApp {
                     });
                 });
                 if let Some(m) = &self.dict_editor.message {
-                    ui.label(egui::RichText::new(m).weak().small());
+                    ui.label(egui::RichText::new(rtl::v(ui, m)).weak().small());
                 } else {
                     ui.label(
-                        egui::RichText::new(t(self, "dict-editor-hint"))
+                        egui::RichText::new(rtl::v(ui, t(self, "dict-editor-hint")))
                             .weak()
                             .small(),
                     );
@@ -12476,8 +13197,10 @@ impl XimodApp {
                                     if ui
                                         .add(
                                             egui::Button::new(
-                                                egui::RichText::new(format!("{title}{mark}"))
-                                                    .strong(),
+                                                egui::RichText::new(rtl::t(format!(
+                                                    "{title}{mark}"
+                                                )))
+                                                .strong(),
                                             )
                                             .frame(false),
                                         )
@@ -12500,11 +13223,17 @@ impl XimodApp {
                                 row.set_selected(selected == Some(idx));
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(&b.source).truncate().selectable(false),
+                                        egui::Label::new(rtl::v(ui, &b.source))
+                                            .truncate()
+                                            .selectable(false),
                                     );
                                 });
                                 row.col(|ui| {
-                                    ui.add(egui::Label::new(&b.trans).truncate().selectable(false));
+                                    ui.add(
+                                        egui::Label::new(rtl::v(ui, &b.trans))
+                                            .truncate()
+                                            .selectable(false),
+                                    );
                                 });
                                 row.col(|ui| {
                                     let sig = if b.rec.is_empty() && b.field.is_empty() {
@@ -12513,20 +13242,26 @@ impl XimodApp {
                                         format!("{}:{}", b.rec, b.field)
                                     };
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(sig).monospace())
-                                            .truncate()
-                                            .selectable(false),
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, sig)).monospace(),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
                                     );
                                 });
                                 row.col(|ui| {
                                     ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(match date {
-                                                Some(d) => self
-                                                    .i18n
-                                                    .dot(&b.status.clone().unwrap_or_default(), d),
-                                                None => b.status.clone().unwrap_or_default(),
-                                            })
+                                            egui::RichText::new(rtl::v(
+                                                ui,
+                                                match date {
+                                                    Some(d) => self.i18n.dot(
+                                                        &b.status.clone().unwrap_or_default(),
+                                                        d,
+                                                    ),
+                                                    None => b.status.clone().unwrap_or_default(),
+                                                },
+                                            ))
                                             .weak()
                                             .small(),
                                         )
@@ -13060,7 +13795,7 @@ impl XimodApp {
                 .unwrap_or_default(),
         };
         let dlg = &mut self.apply_dlg;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -13069,13 +13804,13 @@ impl XimodApp {
                 ui.set_width(600.0);
                 // 1 — source.
                 let is_stack = dlg.source == Source::Stack;
-                if ui.radio(is_stack, &l_stack).clicked() && !is_stack {
+                if ui.radio(is_stack, rtl::t(&l_stack)).clicked() && !is_stack {
                     dlg.source = Source::Stack;
                     changed = true;
                 }
                 ui.horizontal(|ui| {
                     let is_file = !is_stack;
-                    if ui.radio(is_file, &l_file).clicked() && !is_file {
+                    if ui.radio(is_file, rtl::t(&l_file)).clicked() && !is_file {
                         match &dlg.last_file {
                             Some(p) => {
                                 dlg.source = Source::File(p.clone());
@@ -13085,57 +13820,64 @@ impl XimodApp {
                         }
                     }
                     ui.add(
-                        egui::Label::new(egui::RichText::new(&file_text).monospace().small())
-                            .truncate(),
+                        egui::Label::new(
+                            egui::RichText::new(rtl::v(ui, &file_text))
+                                .monospace()
+                                .small(),
+                        )
+                        .truncate(),
                     );
-                    if ui.button(&l_browse).clicked() {
+                    if ui.button(rtl::t(&l_browse)).clicked() {
                         pick_file = true;
                     }
                 });
                 ui.add_space(6.0);
                 ui.columns(2, |cols| {
                     cols[0].group(|ui| {
-                        ui.strong(&l_scope_h);
+                        ui.strong(rtl::v(ui, &l_scope_h));
                         for (s, l) in [
                             (Scope::Document, &l_scope[0]),
                             (Scope::View, &l_scope[1]),
                             (Scope::Selection, &l_scope[2]),
                         ] {
-                            if ui.radio_value(&mut dlg.scope, s, l).changed() {
+                            if ui.radio_value(&mut dlg.scope, s, rtl::t(l)).changed() {
                                 changed = true;
                             }
                         }
                         ui.add_space(6.0);
-                        if ui.checkbox(&mut dlg.opts.reset, &l_reset).changed() {
+                        if ui.checkbox(&mut dlg.opts.reset, rtl::t(&l_reset)).changed() {
                             changed = true;
                         }
                     });
                     cols[1].group(|ui| {
-                        ui.strong(&l_over_h);
+                        ui.strong(rtl::v(ui, &l_over_h));
                         for (o, l) in &labels_over {
-                            if ui.radio_value(&mut dlg.opts.overwrite, *o, l).changed() {
+                            if ui
+                                .radio_value(&mut dlg.opts.overwrite, *o, rtl::t(l))
+                                .changed()
+                            {
                                 changed = true;
                             }
                         }
                     });
                 });
                 ui.group(|ui| {
-                    ui.strong(&l_mode_h);
+                    ui.strong(rtl::v(ui, &l_mode_h));
                     for (m, l) in &labels_mode {
-                        if ui.radio_value(&mut dlg.opts.mode, *m, l).changed() {
+                        if ui.radio_value(&mut dlg.opts.mode, *m, rtl::t(l)).changed() {
                             changed = true;
                         }
                     }
                 });
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(&preview).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, &preview)).weak());
                 if let Some(p) = progress {
                     ui.add(egui::ProgressBar::new(p).show_percentage());
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(&l_cancel).clicked()
+                        if ui.button(rtl::t(&l_cancel)).clicked()
                             || ui.input_mut(|i| {
                                 i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                             })
@@ -13145,7 +13887,7 @@ impl XimodApp {
                         if ui
                             .add_enabled(
                                 can_apply,
-                                egui::Button::new(egui::RichText::new(&l_apply).strong()),
+                                egui::Button::new(egui::RichText::new(rtl::t(&l_apply)).strong()),
                             )
                             .clicked()
                         {
@@ -13442,21 +14184,22 @@ impl XimodApp {
 
         // No dictionary yet.
         let Some(c) = self.update.comparison.clone() else {
-            ui.label(
+            ui.label(rtl::v(
+                ui,
                 self.update
                     .message
                     .clone()
                     .unwrap_or_else(|| t(self, "update-no-dict")),
-            );
+            ));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button(t(self, "dict-save-mod")).clicked() {
+                if ui.button(rtl::t(t(self, "dict-save-mod"))).clicked() {
                     let idx = self.active;
                     if self.write_mod_dict(idx, true) {
                         self.open_update_window();
                     }
                 }
-                if ui.button(t(self, "btn-close")).clicked() {
+                if ui.button(rtl::t(t(self, "btn-close"))).clicked() {
                     close = true;
                 }
             });
@@ -13472,23 +14215,29 @@ impl XimodApp {
         let fmt = |n: usize| crate::ui::export_dialog::fmt_count(&self.i18n, n);
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(self.i18n.t_args(
-                "update-summary",
-                &[
-                    ("date", &date),
-                    ("doc", &doc_name),
-                    ("old", &fmt(c.dict_rows)),
-                    ("new", &fmt(n_doc)),
-                ],
+            ui.label(rtl::v(
+                ui,
+                self.i18n.t_args(
+                    "update-summary",
+                    &[
+                        ("date", &date),
+                        ("doc", &doc_name),
+                        ("old", &fmt(c.dict_rows)),
+                        ("new", &fmt(n_doc)),
+                    ],
+                ),
             ));
-            ui.strong(self.i18n.t_args(
-                "update-counts",
-                &[
-                    ("added", &fmt(c.added.len())),
-                    ("removed", &fmt(c.removed.len())),
-                    ("changed", &fmt(c.changed.len())),
-                    ("same", &fmt(c.same)),
-                ],
+            ui.strong(rtl::v(
+                ui,
+                self.i18n.t_args(
+                    "update-counts",
+                    &[
+                        ("added", &fmt(c.added.len())),
+                        ("removed", &fmt(c.removed.len())),
+                        ("changed", &fmt(c.changed.len())),
+                        ("same", &fmt(c.same)),
+                    ],
+                ),
             ));
         });
         ui.add_space(4.0);
@@ -13499,7 +14248,10 @@ impl XimodApp {
                 (Tab::Changed, "update-tab-changed", c.changed.len()),
             ] {
                 let label = self.i18n.t_arg(key, "n", &n.to_string());
-                if ui.selectable_label(self.update.tab == tab, label).clicked() {
+                if ui
+                    .selectable_label(self.update.tab == tab, rtl::t(label))
+                    .clicked()
+                {
                     self.update.tab = tab;
                 }
             }
@@ -13516,20 +14268,24 @@ impl XimodApp {
             .show_separator_line(false)
             .show(ui, |ui| {
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(t(self, "update-hint")).weak().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, t(self, "update-hint")))
+                        .weak()
+                        .small(),
+                );
                 if let Some(m) = &self.update.message {
-                    ui.label(egui::RichText::new(m).weak().small());
+                    ui.label(egui::RichText::new(rtl::v(ui, m)).weak().small());
                 }
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(
                             takeable > 0,
                             egui::Button::new(
-                                egui::RichText::new(self.i18n.t_arg(
+                                egui::RichText::new(rtl::t(self.i18n.t_arg(
                                     "update-take",
                                     "n",
                                     &takeable.to_string(),
-                                ))
+                                )))
                                 .strong(),
                             ),
                         )
@@ -13539,13 +14295,16 @@ impl XimodApp {
                     }
                     let old_n = c.removed.iter().filter(|r| !r.date.is_empty()).count();
                     if ui
-                        .add_enabled(old_n > 0, egui::Button::new(t(self, "update-forget")))
+                        .add_enabled(
+                            old_n > 0,
+                            egui::Button::new(rtl::t(t(self, "update-forget"))),
+                        )
                         .clicked()
                     {
                         self.update.confirm_forget = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(t(self, "btn-close")).clicked() {
+                        if ui.button(rtl::t(t(self, "btn-close"))).clicked() {
                             close = true;
                         }
                     });
@@ -13554,16 +14313,17 @@ impl XimodApp {
         if self.update.confirm_forget {
             let old_n = c.removed.iter().filter(|r| !r.date.is_empty()).count();
             let mut choice: Option<bool> = None;
-            egui::Window::new(t(self, "update-forget-title"))
+            egui::Window::new(rtl::t(t(self, "update-forget-title")))
                 .collapsible(false)
                 .resizable(false)
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ui.ctx(), |ui| {
-                    ui.label(
+                    ui.label(rtl::v(
+                        ui,
                         self.i18n
                             .t_arg("update-forget-confirm", "n", &old_n.to_string()),
-                    );
+                    ));
                     ui.add_space(8.0);
                     let (ok, cancel) =
                         confirm_buttons(ui, &t(self, "btn-validate"), &t(self, "btn-cancel"));
@@ -13611,7 +14371,7 @@ impl XimodApp {
                         .header(row_h, |mut h| {
                             for k in ["update-col-edid", "update-col-field", "update-col-source"] {
                                 h.col(|ui| {
-                                    ui.strong(self.i18n.t(k));
+                                    ui.strong(rtl::v(ui, self.i18n.t(k)));
                                 });
                             }
                         })
@@ -13621,17 +14381,19 @@ impl XimodApp {
                                 let e = &doc.tm.entries[idx];
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(&e.edid).monospace())
-                                            .truncate()
-                                            .selectable(false),
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, &e.edid)).monospace(),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
                                     );
                                 });
                                 row.col(|ui| {
                                     ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(format!(
-                                                "{}:{}",
-                                                e.rec_sig, e.field_sig
+                                            egui::RichText::new(rtl::v(
+                                                ui,
+                                                format!("{}:{}", e.rec_sig, e.field_sig),
                                             ))
                                             .monospace(),
                                         )
@@ -13641,7 +14403,7 @@ impl XimodApp {
                                 });
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(one(&e.source))
+                                        egui::Label::new(rtl::v(ui, one(&e.source)))
                                             .truncate()
                                             .selectable(false),
                                     );
@@ -13678,7 +14440,7 @@ impl XimodApp {
                                 "update-col-date",
                             ] {
                                 h.col(|ui| {
-                                    ui.strong(self.i18n.t(k));
+                                    ui.strong(rtl::v(ui, self.i18n.t(k)));
                                 });
                             }
                         })
@@ -13688,7 +14450,8 @@ impl XimodApp {
                                 row.col(|ui| {
                                     ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(&r.row.edid).monospace(),
+                                            egui::RichText::new(rtl::v(ui, &r.row.edid))
+                                                .monospace(),
                                         )
                                         .truncate()
                                         .selectable(false),
@@ -13697,9 +14460,9 @@ impl XimodApp {
                                 row.col(|ui| {
                                     ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(format!(
-                                                "{}:{}",
-                                                r.row.rec, r.row.field
+                                            egui::RichText::new(rtl::v(
+                                                ui,
+                                                format!("{}:{}", r.row.rec, r.row.field),
                                             ))
                                             .monospace(),
                                         )
@@ -13709,14 +14472,14 @@ impl XimodApp {
                                 });
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(one(&r.row.source))
+                                        egui::Label::new(rtl::v(ui, one(&r.row.source)))
                                             .truncate()
                                             .selectable(false),
                                     );
                                 });
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(one(&r.row.trans))
+                                        egui::Label::new(rtl::v(ui, one(&r.row.trans)))
                                             .truncate()
                                             .selectable(false),
                                     );
@@ -13728,9 +14491,11 @@ impl XimodApp {
                                         r.date.clone()
                                     };
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(d).weak().small())
-                                            .truncate()
-                                            .selectable(false),
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, d)).weak().small(),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
                                     );
                                 });
                             });
@@ -13767,7 +14532,7 @@ impl XimodApp {
                                 "update-col-old-trans",
                             ] {
                                 h.col(|ui| {
-                                    ui.strong(self.i18n.t(k));
+                                    ui.strong(rtl::v(ui, self.i18n.t(k)));
                                 });
                             }
                         })
@@ -13777,17 +14542,19 @@ impl XimodApp {
                                 let e = &doc.tm.entries[ch.idx];
                                 row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(&e.edid).monospace())
-                                            .truncate()
-                                            .selectable(false),
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, &e.edid)).monospace(),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
                                     );
                                 });
                                 row.col(|ui| {
                                     ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(format!(
-                                                "{}:{}",
-                                                e.rec_sig, e.field_sig
+                                            egui::RichText::new(rtl::v(
+                                                ui,
+                                                format!("{}:{}", e.rec_sig, e.field_sig),
                                             ))
                                             .monospace(),
                                         )
@@ -13804,22 +14571,30 @@ impl XimodApp {
                                 row.col(|ui| {
                                     let j =
                                         crate::ui::diff_view::one_line_job(ui, &diff.line, true);
-                                    ui.add(egui::Label::new(j).truncate().selectable(false))
-                                        .on_hover_text(&ch.old_source);
+                                    ui.add(
+                                        egui::Label::new(rtl::v(ui, j))
+                                            .truncate()
+                                            .selectable(false),
+                                    )
+                                    .on_hover_text(rtl::tip(&ch.old_source));
                                 });
                                 row.col(|ui| {
                                     let j =
                                         crate::ui::diff_view::one_line_job(ui, &diff.entry, false);
-                                    ui.add(egui::Label::new(j).truncate().selectable(false))
-                                        .on_hover_text(&e.source);
-                                });
-                                row.col(|ui| {
                                     ui.add(
-                                        egui::Label::new(one(&ch.old_trans))
+                                        egui::Label::new(rtl::v(ui, j))
                                             .truncate()
                                             .selectable(false),
                                     )
-                                    .on_hover_text(&ch.old_trans);
+                                    .on_hover_text(rtl::tip(&e.source));
+                                });
+                                row.col(|ui| {
+                                    ui.add(
+                                        egui::Label::new(rtl::v(ui, one(&ch.old_trans)))
+                                            .truncate()
+                                            .selectable(false),
+                                    )
+                                    .on_hover_text(rtl::tip(&ch.old_trans));
                                 });
                                 if row.response().double_clicked() {
                                     open_line = Some(ch.idx);
@@ -14303,20 +15078,24 @@ impl XimodApp {
         };
         let (replace_l, cancel_l) = (self.i18n.t("instant-replace"), self.i18n.t("btn-cancel"));
         let mut choice: Option<bool> = None;
-        egui::Window::new(self.i18n.t("instant-replace-title"))
+        egui::Window::new(rtl::t(self.i18n.t("instant-replace-title")))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(vctx, |ui| {
                 ui.add_space(4.0);
-                ui.label(self.i18n.t("instant-replace-confirm"));
+                ui.label(rtl::v(ui, self.i18n.t("instant-replace-confirm")));
                 ui.add_space(4.0);
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width().max(320.0));
-                    ui.add(egui::Label::new(&pending.text).wrap());
+                    ui.add(egui::Label::new(rtl::v(ui, &pending.text)).wrap());
                 });
-                ui.label(egui::RichText::new(&pending.message).weak().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, &pending.message))
+                        .weak()
+                        .small(),
+                );
                 ui.add_space(6.0);
                 app_remember::remember_box(
                     ui,
@@ -14407,9 +15186,12 @@ impl XimodApp {
                 if self.vocab.candidates.len() >= 2 {
                     let n = self.vocab.candidates.len().to_string();
                     ui.label(
-                        egui::RichText::new(self.i18n.t_arg("vocab-candidates", "n", &n))
-                            .strong()
-                            .small(),
+                        egui::RichText::new(rtl::v(
+                            ui,
+                            self.i18n.t_arg("vocab-candidates", "n", &n),
+                        ))
+                        .strong()
+                        .small(),
                     );
                     let use_l = self.i18n.t("vocab-use");
                     let current = self
@@ -14421,17 +15203,17 @@ impl XimodApp {
                     for (ci, c) in self.vocab.candidates.iter().enumerate() {
                         let row = ui.horizontal(|ui| {
                             let is_current = c.trans.trim() == current;
-                            let text = egui::RichText::new(&c.trans);
+                            let text = egui::RichText::new(rtl::t(&c.trans));
                             let text = if is_current { text.strong() } else { text };
                             // A click compares the candidate with the line (A-08).
                             if ui
                                 .add(
-                                    egui::Label::new(text)
+                                    egui::Label::new(rtl::v(ui, text))
                                         .truncate()
                                         .selectable(false)
                                         .sense(egui::Sense::click()),
                                 )
-                                .on_hover_text(&c.trans)
+                                .on_hover_text(rtl::tip(&c.trans))
                                 .clicked()
                             {
                                 picked = Some(DiffPick::Candidate(ci));
@@ -14440,7 +15222,10 @@ impl XimodApp {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     if ui
-                                        .add_enabled(!is_current, egui::Button::new(&use_l).small())
+                                        .add_enabled(
+                                            !is_current,
+                                            egui::Button::new(rtl::t(&use_l)).small(),
+                                        )
                                         .clicked()
                                     {
                                         use_text = Some((c.trans.clone(), c.prov()));
@@ -14457,7 +15242,11 @@ impl XimodApp {
                                             self.i18n.paren(&crate::dict_stack::stem_of(f), &times)
                                         })
                                         .collect();
-                                    ui.label(egui::RichText::new(dicts.join(" · ")).weak().small());
+                                    ui.label(
+                                        egui::RichText::new(rtl::v(ui, dicts.join(" · ")))
+                                            .weak()
+                                            .small(),
+                                    );
                                 },
                             );
                         });
@@ -14468,25 +15257,31 @@ impl XimodApp {
                     ui.add_space(4.0);
                 }
                 ui.label(
-                    egui::RichText::new(self.i18n.t_arg("vocab-title", "pct", &pct.to_string()))
-                        .strong()
-                        .small(),
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        self.i18n.t_arg("vocab-title", "pct", &pct.to_string()),
+                    ))
+                    .strong()
+                    .small(),
                 );
                 match &self.vocab.suggestions {
                     None => {
                         let p = progress.unwrap_or(0.0);
                         ui.label(
-                            egui::RichText::new(self.i18n.t_arg(
-                                "vocab-indexing",
-                                "pct",
-                                &((p * 100.0) as u32).to_string(),
+                            egui::RichText::new(rtl::v(
+                                ui,
+                                self.i18n.t_arg(
+                                    "vocab-indexing",
+                                    "pct",
+                                    &((p * 100.0) as u32).to_string(),
+                                ),
                             ))
                             .weak(),
                         );
                         ui.add(egui::ProgressBar::new(p).animate(true));
                     }
                     Some(list) if list.is_empty() => {
-                        ui.label(egui::RichText::new(self.i18n.t("vocab-none")).weak());
+                        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("vocab-none"))).weak());
                     }
                     Some(list) => {
                         let use_l = self.i18n.t("vocab-use");
@@ -14507,10 +15302,13 @@ impl XimodApp {
                                     };
                                     ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(format!(" {} % ", sg.score))
-                                                .background_color(col)
-                                                .color(egui::Color32::from_rgb(40, 40, 40))
-                                                .monospace(),
+                                            egui::RichText::new(rtl::v(
+                                                ui,
+                                                format!(" {} % ", sg.score),
+                                            ))
+                                            .background_color(col)
+                                            .color(egui::Color32::from_rgb(40, 40, 40))
+                                            .monospace(),
                                         )
                                         .selectable(false),
                                     );
@@ -14556,20 +15354,22 @@ impl XimodApp {
                                                 .selectable(false)
                                                 .sense(egui::Sense::click()),
                                         )
-                                        .on_hover_text(&sg.source)
+                                        .on_hover_text(rtl::tip(&sg.source))
                                         .clicked()
                                     {
                                         picked = Some(DiffPick::Suggestion(si));
                                     }
                                     ui.label(egui::RichText::new(crate::icons::ARROW_RIGHT).weak());
                                     ui.add(
-                                        egui::Label::new(&sg.trans).truncate().selectable(false),
+                                        egui::Label::new(rtl::v(ui, &sg.trans))
+                                            .truncate()
+                                            .selectable(false),
                                     )
-                                    .on_hover_text(&sg.trans);
+                                    .on_hover_text(rtl::tip(&sg.trans));
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if ui.small_button(&use_l).clicked() {
+                                            if ui.small_button(rtl::t(&use_l)).clicked() {
                                                 use_text = Some((
                                                     sg.trans.clone(),
                                                     crate::provenance::fuzzy(sg.score),
@@ -14585,7 +15385,11 @@ impl XimodApp {
                                             if sg.old {
                                                 origin = self.i18n.paren(&origin, &old_l);
                                             }
-                                            ui.label(egui::RichText::new(origin).weak().small());
+                                            ui.label(
+                                                egui::RichText::new(rtl::v(ui, origin))
+                                                    .weak()
+                                                    .small(),
+                                            );
                                         },
                                     );
                                 });
@@ -14647,23 +15451,26 @@ impl XimodApp {
                 .collect();
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(self.i18n.t_arg(
-                        "vocab-glossary-terms",
-                        "list",
-                        &list.join(" · "),
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        self.i18n
+                            .t_arg("vocab-glossary-terms", "list", &list.join(" · ")),
                     ))
                     .small(),
                 )
                 .truncate(),
             )
-            .on_hover_text(list.join("\n"));
+            .on_hover_text(rtl::tip(list.join("\n")));
         }
         // The pattern that applies (R-B16-06).
         if let Some((n, src, dst)) = &self.vocab.pattern {
             ui.label(
-                egui::RichText::new(self.i18n.t_args(
-                    "vocab-pattern",
-                    &[("n", &n.to_string()), ("src", src), ("dst", dst)],
+                egui::RichText::new(rtl::v(
+                    ui,
+                    self.i18n.t_args(
+                        "vocab-pattern",
+                        &[("n", &n.to_string()), ("src", src), ("dst", dst)],
+                    ),
                 ))
                 .small(),
             );
@@ -14689,8 +15496,8 @@ impl XimodApp {
             self.i18n
                 .t_arg("vocab-fragments", "list", &list.join(" · "))
         };
-        ui.add(egui::Label::new(egui::RichText::new(frags).small()).truncate())
-            .on_hover_text(
+        ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, frags)).small()).truncate())
+            .on_hover_text(rtl::tip(
                 self.vocab
                     .fragments
                     .iter()
@@ -14705,12 +15512,11 @@ impl XimodApp {
                     })
                     .collect::<Vec<_>>()
                     .join("\n"),
-            );
+            ));
         ui.label(
-            egui::RichText::new(with_keys(
-                ui.ctx(),
-                &self.i18n,
-                self.i18n.t("vocab-shortcuts"),
+            egui::RichText::new(rtl::v(
+                ui,
+                with_keys(ui.ctx(), &self.i18n, self.i18n.t("vocab-shortcuts")),
             ))
             .weak()
             .small(),
@@ -14922,7 +15728,7 @@ impl XimodApp {
             (screen.width() - 24.0).max(320.0),
             (screen.height() - 40.0).max(200.0),
         );
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(true)
             .order(egui::Order::Foreground)
@@ -14948,14 +15754,14 @@ impl XimodApp {
                         ui.add_space(4.0);
                     }
                     ui.horizontal(|ui| {
-                        if ui.small_button(&all_l).clicked() {
+                        if ui.small_button(rtl::t(&all_l)).clicked() {
                             for g in dlg.groups.iter_mut() {
                                 for t in g.targets.iter_mut() {
                                     t.checked = true;
                                 }
                             }
                         }
-                        if ui.small_button(&none_l).clicked() {
+                        if ui.small_button(rtl::t(&none_l)).clicked() {
                             for g in dlg.groups.iter_mut() {
                                 for t in g.targets.iter_mut() {
                                     t.checked = false;
@@ -14963,13 +15769,15 @@ impl XimodApp {
                             }
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(&cancel_l).clicked() {
+                            if ui.button(rtl::t(&cancel_l)).clicked() {
                                 action = Some(false);
                             }
                             if ui
                                 .add_enabled(
                                     checked > 0,
-                                    egui::Button::new(egui::RichText::new(&apply_l).strong()),
+                                    egui::Button::new(
+                                        egui::RichText::new(rtl::t(&apply_l)).strong(),
+                                    ),
                                 )
                                 .clicked()
                             {
@@ -14987,25 +15795,29 @@ impl XimodApp {
                             // The origin line: what is propagated.
                             let (r, gg, b) = colors[g.status.index()];
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(&origin_l).weak().small());
+                                ui.label(egui::RichText::new(rtl::v(ui, &origin_l)).weak().small());
                                 if many {
                                     ui.add(
-                                        egui::Label::new(egui::RichText::new(&g.source).strong())
-                                            .truncate(),
+                                        egui::Label::new(
+                                            egui::RichText::new(rtl::v(ui, &g.source)).strong(),
+                                        )
+                                        .truncate(),
                                     )
-                                    .on_hover_text(&g.source);
+                                    .on_hover_text(rtl::tip(&g.source));
                                     ui.label(crate::icons::ARROW_RIGHT);
                                 }
                                 ui.add(
-                                    egui::Label::new(egui::RichText::new(&g.trans).strong())
-                                        .truncate(),
+                                    egui::Label::new(
+                                        egui::RichText::new(rtl::v(ui, &g.trans)).strong(),
+                                    )
+                                    .truncate(),
                                 )
-                                .on_hover_text(&g.trans);
+                                .on_hover_text(rtl::tip(&g.trans));
                                 ui.add(
                                     egui::Label::new(
-                                        egui::RichText::new(format!(
-                                            " {} ",
-                                            legends[g.status.index()]
+                                        egui::RichText::new(rtl::v(
+                                            ui,
+                                            format!(" {} ", legends[g.status.index()]),
                                         ))
                                         .background_color(egui::Color32::from_rgb(r, gg, b))
                                         .color(egui::Color32::from_rgb(40, 40, 40))
@@ -15035,7 +15847,9 @@ impl XimodApp {
                                 .header(row_h, |mut h| {
                                     for t in &headers {
                                         h.col(|ui| {
-                                            ui.label(egui::RichText::new(t).strong().small());
+                                            ui.label(
+                                                egui::RichText::new(rtl::v(ui, t)).strong().small(),
+                                            );
                                         });
                                     }
                                 })
@@ -15062,32 +15876,34 @@ impl XimodApp {
                                                 let f =
                                                     if is_all { e.plugin.clone() } else { file };
                                                 let rt = if t.file.is_some() || is_all {
-                                                    egui::RichText::new(&f).strong()
+                                                    egui::RichText::new(rtl::t(&f)).strong()
                                                 } else {
-                                                    egui::RichText::new(&f).weak()
+                                                    egui::RichText::new(rtl::t(&f)).weak()
                                                 };
-                                                ui.add(egui::Label::new(rt).truncate())
-                                                    .on_hover_text(&f);
+                                                ui.add(egui::Label::new(rtl::v(ui, rt)).truncate())
+                                                    .on_hover_text(rtl::tip(&f));
                                             });
                                         }
                                         row.col(|ui| {
-                                            ui.label(&e.rec_sig);
+                                            ui.label(rtl::v(ui, &e.rec_sig));
                                         });
                                         row.col(|ui| {
-                                            ui.label(&e.field_sig);
+                                            ui.label(rtl::v(ui, &e.field_sig));
                                         });
                                         row.col(|ui| {
-                                            ui.add(egui::Label::new(&e.edid).truncate())
-                                                .on_hover_text(&e.edid);
+                                            ui.add(
+                                                egui::Label::new(rtl::v(ui, &e.edid)).truncate(),
+                                            )
+                                            .on_hover_text(rtl::tip(&e.edid));
                                         });
                                         row.col(|ui| {
                                             let text = if t.same {
-                                                egui::RichText::new(&e.trans).weak()
+                                                egui::RichText::new(rtl::t(&e.trans)).weak()
                                             } else {
-                                                egui::RichText::new(&e.trans)
+                                                egui::RichText::new(rtl::t(&e.trans))
                                             };
-                                            ui.add(egui::Label::new(text).truncate())
-                                                .on_hover_text(&e.trans);
+                                            ui.add(egui::Label::new(rtl::v(ui, text)).truncate())
+                                                .on_hover_text(rtl::tip(&e.trans));
                                         });
                                         row.col(|ui| {
                                             let (rect, _) = ui.allocate_exact_size(
@@ -15100,7 +15916,7 @@ impl XimodApp {
                                                 egui::Color32::from_rgb(r, gg, b),
                                             );
                                             ui.add(
-                                                egui::Label::new(&legends[st.index()])
+                                                egui::Label::new(rtl::v(ui, &legends[st.index()]))
                                                     .truncate()
                                                     .selectable(false),
                                             );
@@ -15196,7 +16012,10 @@ impl XimodApp {
         // busy with it).
         if self.last_title.as_ref() != Some(&title) {
             self.last_title = Some(title.clone());
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+            // The system draws the title: logical order, no marks (R-AR-01).
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+                crate::i18n::strip_isolates(&title).into_owned(),
+            ));
         }
     }
 
@@ -15354,14 +16173,14 @@ impl XimodApp {
             egui::Panel::bottom("ximod-settings-buttons").show(vui, |ui| {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    let s = ui.button(self.i18n.t("btn-save"));
+                    let s = ui.button(rtl::t(self.i18n.t("btn-save")));
                     if self.settings_focus_dirty && self.settings_focus == Focus::Save {
                         s.request_focus();
                     }
                     if s.clicked() {
                         do_save = true;
                     }
-                    let c = ui.button(self.i18n.t("btn-cancel"));
+                    let c = ui.button(rtl::t(self.i18n.t("btn-cancel")));
                     if self.settings_focus_dirty && self.settings_focus == Focus::Cancel {
                         c.request_focus();
                     }
@@ -15590,7 +16409,7 @@ impl XimodApp {
         ui.horizontal(|ui| {
             let g = ui.selectable_label(
                 self.settings_tab == SettingsTab::General,
-                self.i18n.t("settings-tab-general"),
+                rtl::t(self.i18n.t("settings-tab-general")),
             );
             if self.settings_focus_dirty && self.settings_focus == Focus::TabGeneral {
                 g.request_focus();
@@ -15601,7 +16420,7 @@ impl XimodApp {
             }
             let r = ui.selectable_label(
                 self.settings_tab == SettingsTab::RecentFiles,
-                self.i18n.t("settings-tab-recent"),
+                rtl::t(self.i18n.t("settings-tab-recent")),
             );
             if self.settings_focus_dirty && self.settings_focus == Focus::TabRecent {
                 r.request_focus();
@@ -15612,7 +16431,7 @@ impl XimodApp {
             }
             let o = ui.selectable_label(
                 self.settings_tab == SettingsTab::Online,
-                self.i18n.t("settings-tab-online"),
+                rtl::t(self.i18n.t("settings-tab-online")),
             );
             if self.settings_focus_dirty && self.settings_focus == Focus::TabOnline {
                 o.request_focus();
@@ -15623,7 +16442,7 @@ impl XimodApp {
             }
             let a = ui.selectable_label(
                 self.settings_tab == SettingsTab::Advanced,
-                self.i18n.t("settings-tab-advanced"),
+                rtl::t(self.i18n.t("settings-tab-advanced")),
             );
             if self.settings_focus_dirty && self.settings_focus == Focus::TabAdvanced {
                 a.request_focus();
@@ -15634,7 +16453,7 @@ impl XimodApp {
             }
             let k = ui.selectable_label(
                 self.settings_tab == SettingsTab::Shortcuts,
-                self.i18n.t("settings-tab-shortcuts"),
+                rtl::t(self.i18n.t("settings-tab-shortcuts")),
             );
             if self.settings_focus_dirty && self.settings_focus == Focus::TabShortcuts {
                 k.request_focus();
@@ -15664,7 +16483,7 @@ impl XimodApp {
             egui::vec2(lw, ui.spacing().interact_size.y),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.label(self.i18n.t(key));
+                ui.label(rtl::v(ui, self.i18n.t(key)));
             },
         );
     }
@@ -15698,7 +16517,7 @@ impl XimodApp {
                 flag_resp.request_focus();
             }
             if flag_resp
-                .on_hover_text(self.i18n.t("settings-pick-country"))
+                .on_hover_text(rtl::tip(self.i18n.t("settings-pick-country")))
                 .clicked()
             {
                 self.settings_focus = Focus::Flag;
@@ -15709,7 +16528,7 @@ impl XimodApp {
             ui.add_space(10.0);
 
             ui.vertical(|ui| {
-                ui.label(self.i18n.t("settings-country-name"));
+                ui.label(rtl::v(ui, self.i18n.t("settings-country-name")));
                 let mut endonym = self
                     .countries
                     .endonym_for(&self.temp_country, &self.temp_locale)
@@ -15738,7 +16557,7 @@ impl XimodApp {
                     let current = self.i18n.display_name(&self.temp_locale);
                     {
                         let combo = egui::ComboBox::from_id_salt("settings_lang")
-                            .selected_text(current)
+                            .selected_text(rtl::t(current))
                             .height(320.0)
                             .show_field(ui, |ui| {
                                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -15751,7 +16570,7 @@ impl XimodApp {
                                             continue;
                                         }
                                         ui.label(
-                                            egui::RichText::new(self.i18n.t(title))
+                                            egui::RichText::new(rtl::v(ui, self.i18n.t(title)))
                                                 .small()
                                                 .strong()
                                                 .weak(),
@@ -15760,7 +16579,7 @@ impl XimodApp {
                                             if ui
                                                 .selectable_label(
                                                     self.temp_locale == *locale,
-                                                    display,
+                                                    rtl::t(display),
                                                 )
                                                 .clicked()
                                             {
@@ -15784,13 +16603,13 @@ impl XimodApp {
                 ui.horizontal(|ui| {
                     self.settings_label(ui, lw, "settings-theme");
                     let combo = egui::ComboBox::from_id_salt("settings_theme")
-                        .selected_text(self.i18n.t(self.temp_theme.i18n_key()))
+                        .selected_text(rtl::t(self.i18n.t(self.temp_theme.i18n_key())))
                         .show_field(ui, |ui| {
                             for theme in Theme::variants() {
                                 ui.selectable_value(
                                     &mut self.temp_theme,
                                     *theme,
-                                    self.i18n.t(theme.i18n_key()),
+                                    rtl::t(self.i18n.t(theme.i18n_key())),
                                 );
                             }
                         });
@@ -15824,31 +16643,34 @@ impl XimodApp {
         ui.separator();
         ui.add_space(8.0);
 
-        ui.checkbox(&mut self.temp_toasts, self.i18n.t("settings-toasts"))
-            .on_hover_text(self.i18n.t("settings-toasts-hint"));
+        ui.checkbox(
+            &mut self.temp_toasts,
+            rtl::t(self.i18n.t("settings-toasts")),
+        )
+        .on_hover_text(rtl::tip(self.i18n.t("settings-toasts-hint")));
         ui.checkbox(
             &mut self.temp_propose_propagation,
-            self.i18n.t("settings-propose-propagation"),
+            rtl::t(self.i18n.t("settings-propose-propagation")),
         )
-        .on_hover_text(self.i18n.t("settings-propose-propagation-hint"));
+        .on_hover_text(rtl::tip(self.i18n.t("settings-propose-propagation-hint")));
         // B-25: between the open files.
         ui.checkbox(
             &mut self.temp_propagate_files,
-            self.i18n.t("settings-propagate-files"),
+            rtl::t(self.i18n.t("settings-propagate-files")),
         )
-        .on_hover_text(self.i18n.t("settings-propagate-files-tip"));
+        .on_hover_text(rtl::tip(self.i18n.t("settings-propagate-files-tip")));
         // E-14, as in XIMOD Architect.
         ui.checkbox(
             &mut self.temp_check_updates,
-            self.i18n.t("settings-check-updates"),
+            rtl::t(self.i18n.t("settings-check-updates")),
         )
-        .on_hover_text(self.i18n.t("settings-check-updates-hint"));
+        .on_hover_text(rtl::tip(self.i18n.t("settings-check-updates-hint")));
         // E-13: the preparation of the launch.
         ui.checkbox(
             &mut self.temp_auto_detect,
-            self.i18n.t("settings-auto-detect"),
+            rtl::t(self.i18n.t("settings-auto-detect")),
         )
-        .on_hover_text(self.i18n.t("settings-auto-detect-tip"));
+        .on_hover_text(rtl::tip(self.i18n.t("settings-auto-detect-tip")));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             self.settings_label(ui, lw, "settings-max-recent");
@@ -15904,9 +16726,9 @@ impl XimodApp {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(self.i18n.t("settings-bases")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-bases"))).strong());
         ui.label(
-            egui::RichText::new(self.i18n.t("settings-bases-hint"))
+            egui::RichText::new(rtl::v(ui, self.i18n.t("settings-bases-hint")))
                 .weak()
                 .small(),
         );
@@ -15920,14 +16742,14 @@ impl XimodApp {
             ui.add(
                 egui::TextEdit::singleline(&mut self.temp_game_bases_dir).desired_width(field_w),
             );
-            if ui.button(&browse).clicked()
+            if ui.button(rtl::t(&browse)).clicked()
                 && let Some(p) = rfd::FileDialog::new()
                     .set_directory(browse_folder_start(&self.temp_game_bases_dir))
                     .pick_folder()
             {
                 self.temp_game_bases_dir = p.display().to_string();
             }
-            if ui.button(&clear).clicked() {
+            if ui.button(rtl::t(&clear)).clicked() {
                 self.temp_game_bases_dir.clear();
             }
         });
@@ -15936,14 +16758,14 @@ impl XimodApp {
         ui.horizontal(|ui| {
             self.settings_label(ui, lw, "settings-mod-bases");
             ui.add(egui::TextEdit::singleline(&mut self.temp_mod_bases_dir).desired_width(field_w));
-            if ui.button(&browse).clicked()
+            if ui.button(rtl::t(&browse)).clicked()
                 && let Some(p) = rfd::FileDialog::new()
                     .set_directory(browse_folder_start(&self.temp_mod_bases_dir))
                     .pick_folder()
             {
                 self.temp_mod_bases_dir = p.display().to_string();
             }
-            if ui.button(&clear).clicked() {
+            if ui.button(rtl::t(&clear)).clicked() {
                 self.temp_mod_bases_dir.clear();
             }
         });
@@ -15951,9 +16773,9 @@ impl XimodApp {
         ui.add_space(6.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(self.i18n.t("settings-tools")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-tools"))).strong());
         ui.label(
-            egui::RichText::new(self.i18n.t("settings-tools-hint"))
+            egui::RichText::new(rtl::v(ui, self.i18n.t("settings-tools-hint")))
                 .weak()
                 .small(),
         );
@@ -15962,14 +16784,14 @@ impl XimodApp {
         ui.horizontal(|ui| {
             self.settings_label(ui, lw, "settings-eet-dir");
             ui.add(egui::TextEdit::singleline(&mut self.temp_eet_dir).desired_width(field_w));
-            if ui.button(&browse).clicked()
+            if ui.button(rtl::t(&browse)).clicked()
                 && let Some(p) = rfd::FileDialog::new()
                     .set_directory(browse_folder_start(&self.temp_eet_dir))
                     .pick_folder()
             {
                 self.temp_eet_dir = p.display().to_string();
             }
-            if ui.button(&clear).clicked() {
+            if ui.button(rtl::t(&clear)).clicked() {
                 self.temp_eet_dir.clear();
             }
         });
@@ -15980,14 +16802,14 @@ impl XimodApp {
             ui.add(
                 egui::TextEdit::singleline(&mut self.temp_xtranslator_dir).desired_width(field_w),
             );
-            if ui.button(&browse).clicked()
+            if ui.button(rtl::t(&browse)).clicked()
                 && let Some(p) = rfd::FileDialog::new()
                     .set_directory(browse_folder_start(&self.temp_xtranslator_dir))
                     .pick_folder()
             {
                 self.temp_xtranslator_dir = p.display().to_string();
             }
-            if ui.button(&clear).clicked() {
+            if ui.button(rtl::t(&clear)).clicked() {
                 self.temp_xtranslator_dir.clear();
             }
         });
@@ -15997,30 +16819,30 @@ impl XimodApp {
 
     fn settings_recent(&mut self, ui: &mut egui::Ui) {
         if self.config.recent_files.is_empty() {
-            ui.label(self.i18n.t("settings-no-recent"));
+            ui.label(rtl::v(ui, self.i18n.t("settings-no-recent")));
             return;
         }
         let mut remove: Option<usize> = None;
         for (idx, path) in self.config.recent_files.iter().enumerate() {
             ui.horizontal(|ui| {
-                ui.label(format!("{}.", idx + 1));
+                ui.label(rtl::v(ui, format!("{}.", idx + 1)));
                 if Self::icon_button(ui, crate::icons::X).clicked() {
                     remove = Some(idx);
                 }
                 // Truncated: the full path shows on hover by itself.
-                ui.add(egui::Label::new(path.display().to_string()).truncate());
+                ui.add(egui::Label::new(rtl::t(path.display().to_string())).truncate());
             });
         }
         ui.add_space(8.0);
         // Destructive: armed by a first click, done by a second (F-06).
         let clear = if self.clear_recent_armed {
             ui.button(
-                egui::RichText::new(self.i18n.t("btn-click-again"))
+                egui::RichText::new(rtl::t(self.i18n.t("btn-click-again")))
                     .strong()
                     .color(ui.visuals().warn_fg_color),
             )
         } else {
-            ui.button(self.i18n.t("btn-clear"))
+            ui.button(rtl::t(self.i18n.t("btn-clear")))
         };
         if self.settings_focus_dirty && self.settings_focus == Focus::Clear {
             clear.request_focus();
@@ -16054,16 +16876,16 @@ impl XimodApp {
         let lw = 170.0_f32;
 
         // ---- Sauvegardes (B-11, figure B.3 repère 1) ----
-        ui.label(egui::RichText::new(self.i18n.t("settings-backups")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-backups"))).strong());
         ui.add_space(4.0);
         ui.checkbox(
             &mut self.temp_autosave_enabled,
-            self.i18n.t("settings-autosave"),
+            rtl::t(self.i18n.t("settings-autosave")),
         );
         ui.horizontal(|ui| {
             ui.add_space(24.0);
             ui.add_enabled_ui(self.temp_autosave_enabled, |ui| {
-                ui.label(self.i18n.t("settings-autosave-every"));
+                ui.label(rtl::v(ui, self.i18n.t("settings-autosave-every")));
                 let r = crate::backup::AUTOSAVE_MINUTES_RANGE;
                 let mut v = self.temp_autosave_minutes as i32;
                 if ui
@@ -16076,12 +16898,12 @@ impl XimodApp {
                 {
                     self.temp_autosave_minutes = v as u32;
                 }
-                ui.label(self.i18n.t("settings-autosave-minutes"));
+                ui.label(rtl::v(ui, self.i18n.t("settings-autosave-minutes")));
             });
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label(self.i18n.t("settings-backup-copies"));
+            ui.label(rtl::v(ui, self.i18n.t("settings-backup-copies")));
             let r = crate::backup::COPIES_RANGE;
             let mut v = self.temp_backup_copies as i32;
             if ui
@@ -16100,17 +16922,20 @@ impl XimodApp {
             self.settings_label(ui, lw, "settings-autosave-dir");
             ui.add(
                 egui::TextEdit::singleline(&mut self.temp_autosave_dir)
-                    .hint_text(paths.autosave_dir.display().to_string())
+                    .hint_text(rtl::t(paths.autosave_dir.display().to_string()))
                     .desired_width(300.0),
             );
-            if ui.button(self.i18n.t("settings-browse")).clicked()
+            if ui.button(rtl::t(self.i18n.t("settings-browse"))).clicked()
                 && let Some(p) = rfd::FileDialog::new()
                     .set_directory(browse_folder_start(&self.temp_autosave_dir))
                     .pick_folder()
             {
                 self.temp_autosave_dir = p.display().to_string();
             }
-            if ui.button(self.i18n.t("settings-open-folder")).clicked() {
+            if ui
+                .button(rtl::t(self.i18n.t("settings-open-folder")))
+                .clicked()
+            {
                 let dir = if self.temp_autosave_dir.trim().is_empty() {
                     paths.autosave_dir.clone()
                 } else {
@@ -16124,16 +16949,19 @@ impl XimodApp {
         // The mod's own dictionary (B-03).
         ui.checkbox(
             &mut self.temp_mod_dict_auto,
-            self.i18n.t("settings-mod-dict-auto"),
+            rtl::t(self.i18n.t("settings-mod-dict-auto")),
         )
-        .on_hover_text(self.i18n.t("settings-mod-dict-auto-tip"));
+        .on_hover_text(rtl::tip(self.i18n.t("settings-mod-dict-auto-tip")));
         // The identity of the plugin (B-12).
-        ui.checkbox(&mut self.temp_check_crc, self.i18n.t("settings-check-crc"))
-            .on_hover_text(self.i18n.t("settings-check-crc-tip"));
+        ui.checkbox(
+            &mut self.temp_check_crc,
+            rtl::t(self.i18n.t("settings-check-crc")),
+        )
+        .on_hover_text(rtl::tip(self.i18n.t("settings-check-crc-tip")));
         // The old data of the mod dictionaries (B-07).
         ui.horizontal(|ui| {
             ui.add_space(24.0);
-            ui.label(self.i18n.t("settings-old-data-months"));
+            ui.label(rtl::v(ui, self.i18n.t("settings-old-data-months")));
             let mut v = self.temp_old_data_months as i32;
             if ui
                 .add(egui::DragValue::new(&mut v).range(0..=240).speed(1))
@@ -16144,7 +16972,7 @@ impl XimodApp {
         });
         // The word heuristic (B-01).
         ui.horizontal(|ui| {
-            ui.label(self.i18n.t("settings-fuzzy-threshold"));
+            ui.label(rtl::v(ui, self.i18n.t("settings-fuzzy-threshold")));
             let mut v = self.temp_fuzzy_threshold as i32;
             if ui
                 .add(
@@ -16159,40 +16987,43 @@ impl XimodApp {
             }
         });
         // The normalized tier of the stack (B-19).
-        ui.checkbox(&mut self.temp_normalize, self.i18n.t("settings-normalize"))
-            .on_hover_text(self.i18n.t("settings-normalize-tip"));
+        ui.checkbox(
+            &mut self.temp_normalize,
+            rtl::t(self.i18n.t("settings-normalize")),
+        )
+        .on_hover_text(rtl::tip(self.i18n.t("settings-normalize-tip")));
         // The generalization of an Ignoré by hand (B-18, D-75).
         ui.checkbox(
             &mut self.temp_propose_generalization,
-            self.i18n.t("settings-propose-generalization"),
+            rtl::t(self.i18n.t("settings-propose-generalization")),
         )
-        .on_hover_text(self.i18n.t("settings-propose-generalization-tip"));
+        .on_hover_text(rtl::tip(self.i18n.t("settings-propose-generalization-tip")));
         // The personal dictionary (B-04).
         ui.checkbox(
             &mut self.temp_personal_autofill,
-            self.i18n.t("settings-personal-autofill"),
+            rtl::t(self.i18n.t("settings-personal-autofill")),
         );
         ui.checkbox(
             &mut self.temp_personal_keep_field,
-            self.i18n.t("settings-personal-keep-field"),
+            rtl::t(self.i18n.t("settings-personal-keep-field")),
         )
-        .on_hover_text(self.i18n.t("settings-personal-keep-field-tip"));
+        .on_hover_text(rtl::tip(self.i18n.t("settings-personal-keep-field-tip")));
 
         // ---- Sorties (E-06): the original kept before an export
         // overwrites a file.
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(self.i18n.t("settings-outputs")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-outputs"))).strong());
         ui.add_space(4.0);
         ui.checkbox(
             &mut self.temp_keep_original,
-            self.i18n.t("settings-keep-original"),
+            rtl::t(self.i18n.t("settings-keep-original")),
         )
-        .on_hover_text(self.i18n.t("settings-keep-original-tip"));
+        .on_hover_text(rtl::tip(self.i18n.t("settings-keep-original-tip")));
         ui.horizontal(|ui| {
             ui.add_space(24.0);
-            ui.label(self.i18n.t("settings-original-copies"));
+            ui.label(rtl::v(ui, self.i18n.t("settings-original-copies")));
             let r = crate::backup::ORIGINAL_COPIES_RANGE;
             let mut v = self.temp_original_copies as i32;
             if ui
@@ -16210,21 +17041,25 @@ impl XimodApp {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(self.i18n.t("settings-config-location")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-config-location"))).strong());
         ui.add_space(4.0);
         let user_path = paths
             .config_dir_for(ConfigMode::User)
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "—".into());
         let user_label = self.i18n.t_arg("config-mode-user", "path", &user_path);
-        let r1 = ui.radio_value(&mut self.temp_config_mode, ConfigMode::User, user_label);
+        let r1 = ui.radio_value(
+            &mut self.temp_config_mode,
+            ConfigMode::User,
+            rtl::t(user_label),
+        );
         if self.settings_focus_dirty && self.settings_focus == Focus::ConfigMode {
             r1.request_focus();
         }
         let r2 = ui.radio_value(
             &mut self.temp_config_mode,
             ConfigMode::Portable,
-            self.i18n.t("config-mode-portable"),
+            rtl::t(self.i18n.t("config-mode-portable")),
         );
         if r1.clicked() || r2.clicked() {
             self.settings_focus = Focus::ConfigMode;
@@ -16232,8 +17067,14 @@ impl XimodApp {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let cur = paths.config_dir.display().to_string();
-            ui.label(self.i18n.t_arg("config-mode-current", "path", &cur));
-            if ui.button(self.i18n.t("settings-open-folder")).clicked() {
+            ui.label(rtl::v(
+                ui,
+                self.i18n.t_arg("config-mode-current", "path", &cur),
+            ));
+            if ui
+                .button(rtl::t(self.i18n.t("settings-open-folder")))
+                .clicked()
+            {
                 crate::fonts::open_path(&paths.config_dir);
             }
         });
@@ -16243,18 +17084,18 @@ impl XimodApp {
                 "path",
                 &paths.config_dir.display().to_string(),
             );
-            ui.colored_label(egui::Color32::from_rgb(220, 80, 60), msg);
+            ui.colored_label(egui::Color32::from_rgb(220, 80, 60), rtl::v(ui, msg));
         }
         if self.temp_config_mode != paths.mode {
             ui.add_space(4.0);
-            ui.label(egui::RichText::new(self.i18n.t("config-mode-restart")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("config-mode-restart"))).weak());
         }
 
         // ---- Annulation (A-01, R-A01-03) ----
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(self.i18n.t("settings-undo")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-undo"))).strong());
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             self.settings_label(ui, 170.0, "settings-undo-depth");
@@ -16272,7 +17113,7 @@ impl XimodApp {
             }
         });
         ui.label(
-            egui::RichText::new(self.i18n.t("settings-undo-hint"))
+            egui::RichText::new(rtl::v(ui, self.i18n.t("settings-undo-hint")))
                 .weak()
                 .small(),
         );
@@ -16281,11 +17122,11 @@ impl XimodApp {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(self.i18n.t("settings-history")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-history"))).strong());
         ui.add_space(4.0);
         ui.checkbox(
             &mut self.temp_history_enabled,
-            self.i18n.t("settings-history-enabled"),
+            rtl::t(self.i18n.t("settings-history-enabled")),
         );
         ui.horizontal(|ui| {
             self.settings_label(ui, 170.0, "settings-history-max");
@@ -16298,7 +17139,7 @@ impl XimodApp {
             );
         });
         ui.label(
-            egui::RichText::new(self.i18n.t("settings-history-hint"))
+            egui::RichText::new(rtl::v(ui, self.i18n.t("settings-history-hint")))
                 .weak()
                 .small(),
         );
@@ -16307,11 +17148,11 @@ impl XimodApp {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(self.i18n.t("settings-title-case")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("settings-title-case"))).strong());
         let lang = self.temp_title_case.0.clone();
         if lang.trim().is_empty() {
             ui.label(
-                egui::RichText::new(self.i18n.t("settings-title-no-lang"))
+                egui::RichText::new(rtl::v(ui, self.i18n.t("settings-title-no-lang")))
                     .weak()
                     .small(),
             );
@@ -16319,17 +17160,20 @@ impl XimodApp {
         }
         let lang_name = self.i18n.display_name(&lang);
         ui.label(
-            egui::RichText::new(self.i18n.t_arg("settings-title-lang", "lang", &lang_name))
-                .weak()
-                .small(),
+            egui::RichText::new(rtl::v(
+                ui,
+                self.i18n.t_arg("settings-title-lang", "lang", &lang_name),
+            ))
+            .weak()
+            .small(),
         );
-        ui.label(self.i18n.t("settings-title-lower"));
+        ui.label(rtl::v(ui, self.i18n.t("settings-title-lower")));
         ui.add(
             egui::TextEdit::multiline(&mut self.temp_title_case.1)
                 .desired_rows(2)
                 .desired_width(f32::INFINITY),
         );
-        ui.label(self.i18n.t("settings-title-keep"));
+        ui.label(rtl::v(ui, self.i18n.t("settings-title-keep")));
         ui.add(
             egui::TextEdit::singleline(&mut self.temp_title_case.2).desired_width(f32::INFINITY),
         );
@@ -16591,10 +17435,10 @@ impl XimodApp {
         }
 
         ui.horizontal(|ui| {
-            ui.label(self.i18n.t("flags-filter"));
+            ui.label(rtl::v(ui, self.i18n.t("flags-filter")));
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut self.flag_filter)
-                    .hint_text(self.i18n.t("flags-filter-hint"))
+                    .hint_text(rtl::t(self.i18n.t("flags-filter-hint")))
                     .desired_width(420.0),
             );
             // The cursor is in the field as the window opens: type the
@@ -16610,7 +17454,7 @@ impl XimodApp {
         ui.separator();
 
         if entries.is_empty() {
-            ui.label(self.i18n.t("flags-none"));
+            ui.label(rtl::v(ui, self.i18n.t("flags-none")));
             return false;
         }
 
@@ -16747,15 +17591,16 @@ impl XimodApp {
             egui::CentralPanel::default().show(vui, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(8.0);
-                    ui.heading(crate::APP_NAME);
-                    ui.label(
+                    ui.heading(rtl::v(ui, crate::APP_NAME));
+                    ui.label(rtl::v(
+                        ui,
                         self.i18n
                             .t_arg("app-version", "version", crate::APP_VERSION),
-                    );
+                    ));
                     ui.add_space(4.0);
-                    ui.label(self.i18n.t("about-tagline"));
+                    ui.label(rtl::v(ui, self.i18n.t("about-tagline")));
                     ui.add_space(10.0);
-                    if ui.button(self.i18n.t("btn-ok")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("btn-ok"))).clicked() {
                         close = true;
                     }
                 });
@@ -16810,7 +17655,7 @@ impl XimodApp {
             let mut reset = false;
             let mut content_h = 0.0_f32;
             egui::CentralPanel::default().show(vui, |ui| {
-                ui.label(self.i18n.t("status-colors-hint"));
+                ui.label(rtl::v(ui, self.i18n.t("status-colors-hint")));
                 ui.add_space(6.0);
                 // Four aligned columns: swatch · glyph · legend · RGB. Keeping the
                 // glyph in its own column makes the legend column start at the same
@@ -16835,7 +17680,7 @@ impl XimodApp {
                                 egui::StrokeKind::Middle,
                             );
                             if resp
-                                .on_hover_text(self.i18n.t("status-colors-click"))
+                                .on_hover_text(rtl::tip(self.i18n.t("status-colors-click")))
                                 .clicked()
                             {
                                 self.color_picker.open_for(
@@ -16843,14 +17688,17 @@ impl XimodApp {
                                     (r, g, b),
                                 );
                             }
-                            ui.label(s.glyph());
-                            ui.label(self.i18n.t(s.legend_key()));
-                            ui.label(format!("{r}, {g}, {b}"));
+                            ui.label(rtl::v(ui, s.glyph()));
+                            ui.label(rtl::v(ui, self.i18n.t(s.legend_key())));
+                            ui.label(rtl::v(ui, format!("{r}, {g}, {b}")));
                             ui.end_row();
                         }
                     });
                 ui.add_space(8.0);
-                if ui.button(self.i18n.t("status-colors-reset")).clicked() {
+                if ui
+                    .button(rtl::t(self.i18n.t("status-colors-reset")))
+                    .clicked()
+                {
                     reset = true;
                 }
                 content_h = ui.min_rect().height();
@@ -17045,17 +17893,17 @@ impl XimodApp {
         let title = self.i18n.t("alert-title");
         let ok = self.i18n.t("btn-ok");
         let mut close = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.add_space(4.0);
-                ui.label(msg);
+                ui.label(rtl::v(ui, msg));
                 ui.add_space(12.0);
                 ui.vertical_centered(|ui| {
-                    if ui.button(ok.as_str()).clicked() {
+                    if ui.button(rtl::t(ok.as_str())).clicked() {
                         close = true;
                     }
                 });
@@ -17097,14 +17945,14 @@ impl XimodApp {
 
         let mut do_save = false;
         let mut cancel = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.add_space(4.0);
-                ui.label(msg);
+                ui.label(rtl::v(ui, msg));
                 ui.add_space(8.0);
                 app_remember::remember_box(
                     ui,
@@ -17306,7 +18154,7 @@ impl XimodApp {
 
                 // --- Header: filter · counter · Open… · Close ---
                 ui.horizontal(|ui| {
-                    ui.label(lbl_filter.as_str());
+                    ui.label(rtl::v(ui, lbl_filter.as_str()));
                     let (shown, total) = match self.dict_view.as_mut() {
                         Some(v) => {
                             ui.add(egui::TextEdit::singleline(&mut v.filter).desired_width(240.0));
@@ -17321,16 +18169,19 @@ impl XimodApp {
                             (0usize, 0usize)
                         }
                     };
-                    ui.label(self.i18n.t_args(
-                        "count-of",
-                        &[("n", &shown.to_string()), ("total", &total.to_string())],
+                    ui.label(rtl::v(
+                        ui,
+                        self.i18n.t_args(
+                            "count-of",
+                            &[("n", &shown.to_string()), ("total", &total.to_string())],
+                        ),
                     ));
                     ui.separator();
-                    if ui.button(lbl_open.as_str()).clicked() {
+                    if ui.button(rtl::t(lbl_open.as_str())).clicked() {
                         do_open = true;
                     }
                     ui.add_enabled_ui(self.dict_view.is_some(), |ui| {
-                        if ui.button(lbl_close.as_str()).clicked() {
+                        if ui.button(rtl::t(lbl_close.as_str())).clicked() {
                             do_close_file = true;
                         }
                     });
@@ -17385,10 +18236,10 @@ impl XimodApp {
                         .column(Column::exact(col_w))
                         .header(header_h, |mut header| {
                             header.col(|ui| {
-                                ui.strong(lbl_src.as_str());
+                                ui.strong(rtl::v(ui, lbl_src.as_str()));
                             });
                             header.col(|ui| {
-                                ui.strong(lbl_trans.as_str());
+                                ui.strong(rtl::v(ui, lbl_trans.as_str()));
                             });
                         })
                         .body(|body| {
@@ -17405,7 +18256,8 @@ impl XimodApp {
                                         ui.painter().rect_filled(ui.max_rect(), 0.0, bg);
                                     }
                                     ui.add(
-                                        egui::Label::new(text).wrap_mode(egui::TextWrapMode::Wrap),
+                                        egui::Label::new(rtl::v(ui, text))
+                                            .wrap_mode(egui::TextWrapMode::Wrap),
                                     );
                                 };
                                 row.col(|ui| paint(ui, s));
@@ -17416,7 +18268,7 @@ impl XimodApp {
                     // Empty state: prompt to open or drop a file.
                     ui.add_space(24.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(egui::RichText::new(lbl_empty.as_str()).weak());
+                        ui.label(egui::RichText::new(rtl::v(ui, lbl_empty.as_str())).weak());
                     });
                 }
 
@@ -17428,7 +18280,7 @@ impl XimodApp {
                     painter.text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
-                        lbl_drop.as_str(),
+                        rtl::t(lbl_drop.as_str()),
                         egui::FontId::proportional(18.0),
                         egui::Color32::WHITE,
                     );
@@ -17546,6 +18398,9 @@ impl XimodApp {
             DictAction::EditDict => self.pick_dict_to_edit(),
             DictAction::ModUpdate => self.open_update_window(),
             DictAction::Compare => self.open_compare_window(),
+            DictAction::LoadVariant => self.open_variant_load(),
+            DictAction::TagExport => self.open_tag_export(),
+            DictAction::TagReturn => self.open_tag_return(),
             DictAction::SaveModDict => {
                 let idx = self.active;
                 self.write_mod_dict(idx, true);
@@ -17710,7 +18565,7 @@ impl XimodApp {
         };
         let title = self.i18n.t("games-detecting");
         let label = label.clone();
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -17724,7 +18579,7 @@ impl XimodApp {
                 );
                 if !label.is_empty() {
                     ui.add_space(4.0);
-                    ui.label(label);
+                    ui.label(rtl::v(ui, label));
                 }
                 ui.add_space(4.0);
             });
@@ -17787,7 +18642,7 @@ impl XimodApp {
             .collect();
         let mut save = false;
         let mut cancel = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(true)
             .order(egui::Order::Foreground)
@@ -17800,18 +18655,18 @@ impl XimodApp {
                     .spacing([16.0, 4.0])
                     .show(ui, |ui| {
                         for (game, source, path) in &rows {
-                            ui.label(game);
-                            ui.label(source);
-                            ui.label(path);
+                            ui.label(rtl::v(ui, game));
+                            ui.label(rtl::v(ui, source));
+                            ui.label(rtl::v(ui, path));
                             ui.end_row();
                         }
                     });
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui.button(lbl_save.as_str()).clicked() {
+                    if ui.button(rtl::t(lbl_save.as_str())).clicked() {
                         save = true;
                     }
-                    if ui.button(lbl_cancel.as_str()).clicked() {
+                    if ui.button(rtl::t(lbl_cancel.as_str())).clicked() {
                         cancel = true;
                     }
                 });
@@ -18090,18 +18945,18 @@ impl XimodApp {
 
         let mut do_build = false;
         let mut close = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(langs);
+                ui.label(rtl::v(ui, langs));
                 ui.add_space(8.0);
 
-                ui.label(l_src);
+                ui.label(rtl::v(ui, l_src));
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.pp_src_path).desired_width(400.0));
-                    if ui.button(l_browse.as_str()).clicked()
+                    if ui.button(rtl::t(l_browse.as_str())).clicked()
                         && let Some(p) = rfd::FileDialog::new()
                             .add_filter(
                                 "Plugin",
@@ -18115,10 +18970,10 @@ impl XimodApp {
                 });
                 ui.add_space(8.0);
 
-                ui.label(l_tgt);
+                ui.label(rtl::v(ui, l_tgt));
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.pp_tgt_path).desired_width(400.0));
-                    if ui.button(l_browse.as_str()).clicked()
+                    if ui.button(rtl::t(l_browse.as_str())).clicked()
                         && let Some(p) = rfd::FileDialog::new()
                             .add_filter(
                                 "Plugin",
@@ -18132,17 +18987,17 @@ impl XimodApp {
                 });
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    ui.label(l_dest.as_str());
-                    ui.radio_value(&mut self.pp_to_game, true, l_jeux.as_str());
-                    ui.radio_value(&mut self.pp_to_game, false, l_mods.as_str());
+                    ui.label(rtl::v(ui, l_dest.as_str()));
+                    ui.radio_value(&mut self.pp_to_game, true, rtl::t(l_jeux.as_str()));
+                    ui.radio_value(&mut self.pp_to_game, false, rtl::t(l_mods.as_str()));
                 });
                 ui.add_space(12.0);
 
                 ui.horizontal(|ui| {
-                    if ui.button(l_create.as_str()).clicked() {
+                    if ui.button(rtl::t(l_create.as_str())).clicked() {
                         do_build = true;
                     }
-                    if ui.button(l_close.as_str()).clicked() {
+                    if ui.button(rtl::t(l_close.as_str())).clicked() {
                         close = true;
                     }
                 });
@@ -18264,20 +19119,20 @@ impl XimodApp {
 
         let mut do_build = false;
         let mut close = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(langs);
+                ui.label(rtl::v(ui, langs));
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(hint).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, hint)).weak());
                 ui.add_space(8.0);
 
-                ui.label(l_src);
+                ui.label(rtl::v(ui, l_src));
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.lc_src_path).desired_width(400.0));
-                    if ui.button(l_browse.as_str()).clicked()
+                    if ui.button(rtl::t(l_browse.as_str())).clicked()
                         && let Some(p) = rfd::FileDialog::new()
                             .add_filter(self.i18n.t("dialog-locres"), &["csv", "json"])
                             .set_directory(browse_start_for_file(&self.lc_src_path))
@@ -18288,10 +19143,10 @@ impl XimodApp {
                 });
                 ui.add_space(8.0);
 
-                ui.label(l_tgt);
+                ui.label(rtl::v(ui, l_tgt));
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.lc_tgt_path).desired_width(400.0));
-                    if ui.button(l_browse.as_str()).clicked()
+                    if ui.button(rtl::t(l_browse.as_str())).clicked()
                         && let Some(p) = rfd::FileDialog::new()
                             .add_filter(self.i18n.t("dialog-locres"), &["csv", "json"])
                             .set_directory(browse_start_for_file(&self.lc_tgt_path))
@@ -18302,17 +19157,17 @@ impl XimodApp {
                 });
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    ui.label(l_dest.as_str());
-                    ui.radio_value(&mut self.lc_to_game, true, l_jeux.as_str());
-                    ui.radio_value(&mut self.lc_to_game, false, l_mods.as_str());
+                    ui.label(rtl::v(ui, l_dest.as_str()));
+                    ui.radio_value(&mut self.lc_to_game, true, rtl::t(l_jeux.as_str()));
+                    ui.radio_value(&mut self.lc_to_game, false, rtl::t(l_mods.as_str()));
                 });
                 ui.add_space(12.0);
 
                 ui.horizontal(|ui| {
-                    if ui.button(l_create.as_str()).clicked() {
+                    if ui.button(rtl::t(l_create.as_str())).clicked() {
                         do_build = true;
                     }
-                    if ui.button(l_close.as_str()).clicked() {
+                    if ui.button(rtl::t(l_close.as_str())).clicked() {
                         close = true;
                     }
                 });
@@ -18791,7 +19646,7 @@ impl XimodApp {
         };
         let mut confirm = false;
         let mut cancel = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -18799,19 +19654,23 @@ impl XimodApp {
             .show(ctx, |ui| {
                 let p = self.dict_conv.as_mut().unwrap();
                 ui.add_space(4.0);
-                ui.label(info.as_str());
+                ui.label(rtl::v(ui, info.as_str()));
                 ui.add_space(2.0);
-                ui.weak(lbl_hint.as_str());
+                ui.weak(rtl::v(ui, lbl_hint.as_str()));
                 if needs_game {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label(lbl_game.as_str());
+                        ui.label(rtl::v(ui, lbl_game.as_str()));
                         egui::ComboBox::from_id_salt("dict_conv_game")
-                            .selected_text(p.game.display_name())
+                            .selected_text(rtl::t(p.game.display_name()))
                             .show_field(ui, |ui| {
                                 for g in crate::games::Game::ALL {
                                     if *g != crate::games::Game::Unknown {
-                                        ui.selectable_value(&mut p.game, *g, g.display_name());
+                                        ui.selectable_value(
+                                            &mut p.game,
+                                            *g,
+                                            rtl::t(g.display_name()),
+                                        );
                                     }
                                 }
                             });
@@ -18819,14 +19678,14 @@ impl XimodApp {
                 }
                 if let Some(prev) = &preview {
                     ui.add_space(6.0);
-                    ui.weak(format!("{} {}", lbl_preview, prev));
+                    ui.weak(rtl::v(ui, format!("{} {}", lbl_preview, prev)));
                 }
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui.button(lbl_ok.as_str()).clicked() {
+                    if ui.button(rtl::t(lbl_ok.as_str())).clicked() {
                         confirm = true;
                     }
-                    if ui.button(lbl_cancel.as_str()).clicked() {
+                    if ui.button(rtl::t(lbl_cancel.as_str())).clicked() {
                         cancel = true;
                     }
                 });
@@ -19143,12 +20002,12 @@ impl XimodApp {
             egui::CentralPanel::default().show(vui, |ui| {
                 ui.horizontal(|ui| {
                     if !self.book_title.is_empty() {
-                        ui.heading(&self.book_title);
+                        ui.heading(rtl::v(ui, &self.book_title));
                     }
                     // Game-fonts toggle (only meaningful when fonts are installed).
                     if !self.book_fonts.is_empty() {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.checkbox(&mut self.book_use_game_fonts, &lbl_gamefonts);
+                            ui.checkbox(&mut self.book_use_game_fonts, rtl::t(&lbl_gamefonts));
                         });
                     }
                 });
@@ -19157,7 +20016,7 @@ impl XimodApp {
                 let use_game = self.book_use_game_fonts && !self.book_fonts.is_empty();
                 let col_w = ((ui.available_width() - 28.0) / 2.0).max(120.0);
                 ui.columns(2, |cols| {
-                    cols[0].label(egui::RichText::new(&lbl_src).strong());
+                    cols[0].label(egui::RichText::new(rtl::t(&lbl_src)).strong());
                     egui::ScrollArea::vertical()
                         .id_salt("book_src")
                         .show(&mut cols[0], |ui| {
@@ -19170,7 +20029,7 @@ impl XimodApp {
                                 use_game,
                             );
                         });
-                    cols[1].label(egui::RichText::new(&lbl_trans).strong());
+                    cols[1].label(egui::RichText::new(rtl::t(&lbl_trans)).strong());
                     egui::ScrollArea::vertical()
                         .id_salt("book_trans")
                         .show(&mut cols[1], |ui| {
@@ -19292,7 +20151,7 @@ impl XimodApp {
         extract_idx: &mut Option<usize>,
         open_plugin: &mut bool,
     ) {
-        ui.label(&self.archive_status);
+        ui.label(rtl::v(ui, &self.archive_status));
         ui.separator();
 
         // Precompute labels so the table closures borrow no `self`.
@@ -19308,13 +20167,13 @@ impl XimodApp {
         let has_assoc = self.associated_plugin_path().is_some();
 
         ui.horizontal(|ui| {
-            ui.label(&lbl_filter);
+            ui.label(rtl::v(ui, &lbl_filter));
             ui.add(
                 egui::TextEdit::singleline(&mut self.archive_filter)
                     .desired_width(180.0)
                     .hint_text("…"),
             );
-            ui.checkbox(&mut self.archive_translatable_only, &lbl_trans);
+            ui.checkbox(&mut self.archive_translatable_only, rtl::t(&lbl_trans));
         });
         ui.add_space(4.0);
 
@@ -19331,20 +20190,20 @@ impl XimodApp {
             let can = sel.is_some();
             let translatable = sel.map(|i| entries[i].is_translatable()).unwrap_or(false);
             if ui
-                .add_enabled(can && translatable, egui::Button::new(&lbl_open))
+                .add_enabled(can && translatable, egui::Button::new(rtl::t(&lbl_open)))
                 .clicked()
             {
                 *open_idx = sel;
             }
             if ui
-                .add_enabled(can, egui::Button::new(&lbl_extract))
+                .add_enabled(can, egui::Button::new(rtl::t(&lbl_extract)))
                 .clicked()
             {
                 *extract_idx = sel;
             }
             if ui
-                .add_enabled(has_assoc, egui::Button::new(&lbl_open_plugin))
-                .on_hover_text(&lbl_open_plugin_hint)
+                .add_enabled(has_assoc, egui::Button::new(rtl::t(&lbl_open_plugin)))
+                .on_hover_text(rtl::tip(&lbl_open_plugin_hint))
                 .clicked()
             {
                 *open_plugin = true;
@@ -19364,10 +20223,10 @@ impl XimodApp {
             .column(Column::exact(44.0))
             .header(text_h, |mut h| {
                 h.col(|ui| {
-                    ui.strong(&col_path);
+                    ui.strong(rtl::v(ui, &col_path));
                 });
                 h.col(|ui| {
-                    ui.strong(&col_size);
+                    ui.strong(rtl::v(ui, &col_size));
                 });
                 h.col(|ui| {
                     ui.strong("Zip");
@@ -19384,8 +20243,10 @@ impl XimodApp {
                         } else {
                             ui.visuals().text_color()
                         };
-                        let resp =
-                            ui.selectable_label(is_sel, egui::RichText::new(&e.path).color(color));
+                        let resp = ui.selectable_label(
+                            is_sel,
+                            egui::RichText::new(rtl::t(&e.path)).color(color),
+                        );
                         if resp.clicked() {
                             clicked = Some(idx);
                         }
@@ -19394,14 +20255,17 @@ impl XimodApp {
                         }
                     });
                     row.col(|ui| {
-                        ui.label(self.i18n.size(e.size));
+                        ui.label(rtl::v(ui, self.i18n.size(e.size)));
                     });
                     row.col(|ui| {
-                        ui.label(if e.compressed {
-                            crate::icons::CHECK
-                        } else {
-                            ""
-                        });
+                        ui.label(rtl::v(
+                            ui,
+                            if e.compressed {
+                                crate::icons::CHECK
+                            } else {
+                                ""
+                            },
+                        ));
                     });
                 });
             });
@@ -19657,6 +20521,9 @@ impl XimodApp {
         self.timed(ctx, "scan_window", |a| a.scan_window(ctx));
         self.timed(ctx, "compare_window", |a| a.compare_window(ctx));
         self.timed(ctx, "review_dialog_window", |a| a.review_dialog_window(ctx));
+        self.timed(ctx, "variants_window", |a| a.variants_window(ctx));
+        self.timed(ctx, "variant_load_window", |a| a.variant_load_window(ctx));
+        self.timed(ctx, "tag_windows", |a| a.tag_windows(ctx));
         self.timed(ctx, "history_confirm_window", |a| {
             a.history_confirm_window(ctx)
         });
@@ -19694,7 +20561,7 @@ impl eframe::App for XimodApp {
         }
         self.update_inner(root, frame);
         if let Some(text) = self.copy_out.take() {
-            ctx.copy_text(text);
+            ctx.copy_text(crate::i18n::strip_isolates(&text).into_owned());
         }
         if self.frame_log > 0 {
             let ms = started.elapsed().as_millis();
@@ -19808,7 +20675,7 @@ fn render_book(
                 ui.add_space(4.0);
             }
             Block::Image(src) => {
-                ui.weak(format!("🖼 [{src}]"));
+                ui.weak(rtl::v(ui, format!("🖼 [{src}]")));
                 ui.add_space(4.0);
             }
         }
@@ -19966,7 +20833,7 @@ fn flag_cell(
         );
         ui.painter().galley(pos, galley, ui.visuals().text_color());
     }
-    resp.on_hover_text(tip)
+    resp.on_hover_text(rtl::tip(tip))
 }
 
 pub(crate) fn read_geometry(ctx: &egui::Context) -> Option<(f32, f32, f32, f32)> {
@@ -20034,14 +20901,14 @@ fn lang_combo(
         i18n.display_name(current)
     };
     egui::ComboBox::from_id_salt(id)
-        .selected_text(selected)
+        .selected_text(rtl::t(selected))
         .show_field(ui, |ui| {
             if with_empty {
                 ui.selectable_value(current, String::new(), " ");
             }
             for code in codes {
                 let name = i18n.display_name(code);
-                ui.selectable_value(current, code.clone(), name);
+                ui.selectable_value(current, code.clone(), rtl::t(name));
             }
         });
 }

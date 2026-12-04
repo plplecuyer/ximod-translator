@@ -3,6 +3,7 @@
 //! and the game bases applied to the documents opened before they were
 //! ready.
 
+use crate::ui::rtl;
 use eframe::egui;
 
 use super::XimodApp;
@@ -176,8 +177,8 @@ impl XimodApp {
             ),
         };
         let tip = self.i18n.t("prep-tip");
-        ui.label(egui::RichText::new(text).weak())
-            .on_hover_text(&tip);
+        ui.label(egui::RichText::new(rtl::v(ui, text)).weak())
+            .on_hover_text(rtl::tip(&tip));
         ui.add(egui::Spinner::new());
     }
 }

@@ -2,6 +2,7 @@
 //! Scripts ▸ Scripts du mod…, the « scripts » document and its export, the
 //! Script tab of the edit window, the rules file.
 
+use crate::ui::rtl;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -470,7 +471,7 @@ impl XimodApp {
                 ui.horizontal(|ui| {
                     let any = !rows.is_empty();
                     if ui
-                        .add_enabled(any, egui::Button::new(self.i18n.t("scripts-open")))
+                        .add_enabled(any, egui::Button::new(rtl::t(self.i18n.t("scripts-open"))))
                         .clicked()
                     {
                         action = Some(1);
@@ -479,13 +480,19 @@ impl XimodApp {
                     // plugin (R-C07-05).
                     let files = any && !in_plugin;
                     if ui
-                        .add_enabled(files, egui::Button::new(self.i18n.t("scripts-save")))
+                        .add_enabled(
+                            files,
+                            egui::Button::new(rtl::t(self.i18n.t("scripts-save"))),
+                        )
                         .clicked()
                     {
                         action = Some(2);
                     }
                     if ui
-                        .add_enabled(files, egui::Button::new(self.i18n.t("scripts-open-dir")))
+                        .add_enabled(
+                            files,
+                            egui::Button::new(rtl::t(self.i18n.t("scripts-open-dir"))),
+                        )
                         .clicked()
                     {
                         action = Some(3);
@@ -496,7 +503,7 @@ impl XimodApp {
                 if !in_plugin {
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(self.i18n.t("scripts-written-note"))
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("scripts-written-note")))
                                 .weak()
                                 .small(),
                         )
@@ -504,7 +511,7 @@ impl XimodApp {
                     );
                 }
                 if let Some(m) = &self.scripts_win.message {
-                    ui.label(m);
+                    ui.label(rtl::v(ui, m));
                 }
                 ui.add_space(4.0);
             });
@@ -558,10 +565,11 @@ impl XimodApp {
         in_plugin: bool,
     ) -> Option<String> {
         if in_plugin {
-            ui.label(
+            ui.label(rtl::v(
+                ui,
                 self.i18n
                     .t_arg("scripts-in-plugin", "n", &rows.len().to_string()),
-            );
+            ));
             ui.add_space(4.0);
             return self.scripts_table(ui, rows);
         }
@@ -572,14 +580,17 @@ impl XimodApp {
             .count();
         let archived = set.scripts.len() - loose;
         let sources = set.scripts.iter().filter(|s| s.source.is_some()).count();
-        ui.label(self.i18n.t_args(
-            "scripts-found",
-            &[
-                ("dir", &set.dir.display().to_string()),
-                ("loose", &loose.to_string()),
-                ("archived", &archived.to_string()),
-                ("sources", &sources.to_string()),
-            ],
+        ui.label(rtl::v(
+            ui,
+            self.i18n.t_args(
+                "scripts-found",
+                &[
+                    ("dir", &set.dir.display().to_string()),
+                    ("loose", &loose.to_string()),
+                    ("archived", &archived.to_string()),
+                    ("sources", &sources.to_string()),
+                ],
+            ),
         ));
         if !set.archives.is_empty() {
             let names: Vec<String> = set
@@ -587,18 +598,22 @@ impl XimodApp {
                 .iter()
                 .filter_map(|a| a.file_name().map(|n| n.to_string_lossy().into_owned()))
                 .collect();
-            ui.label(egui::RichText::new(names.join(", ")).weak().small());
+            ui.label(
+                egui::RichText::new(rtl::v(ui, names.join(", ")))
+                    .weak()
+                    .small(),
+            );
         }
         if set.restricted {
             ui.label(
-                egui::RichText::new(self.i18n.t("scripts-restricted"))
+                egui::RichText::new(rtl::v(ui, self.i18n.t("scripts-restricted")))
                     .color(ui.visuals().warn_fg_color)
                     .small(),
             );
         }
         ui.add_space(4.0);
         if rows.is_empty() {
-            ui.label(self.i18n.t("scripts-none"));
+            ui.label(rtl::v(ui, self.i18n.t("scripts-none")));
             return None;
         }
         self.scripts_table(ui, rows)
@@ -633,7 +648,7 @@ impl XimodApp {
             .header(20.0, |mut h| {
                 for k in heads {
                     h.col(|ui| {
-                        ui.strong(self.i18n.t(k));
+                        ui.strong(rtl::v(ui, self.i18n.t(k)));
                     });
                 }
             })
@@ -642,33 +657,33 @@ impl XimodApp {
                     let r = &rows[row.index()];
                     row.col(|ui| {
                         if ui
-                            .selectable_label(selected == Some(r.name.as_str()), &r.name)
-                            .on_hover_text(&r.name)
+                            .selectable_label(selected == Some(r.name.as_str()), rtl::t(&r.name))
+                            .on_hover_text(rtl::tip(&r.name))
                             .clicked()
                         {
                             picked = Some(r.name.clone());
                         }
                     });
                     row.col(|ui| {
-                        ui.label(&r.origin);
+                        ui.label(rtl::v(ui, &r.origin));
                     });
                     row.col(|ui| {
-                        ui.label(&r.format);
+                        ui.label(rtl::v(ui, &r.format));
                     });
                     row.col(|ui| {
-                        ui.label(r.strings.to_string());
+                        ui.label(rtl::v(ui, r.strings.to_string()));
                     });
                     row.col(|ui| {
-                        ui.label(r.texts.to_string());
+                        ui.label(rtl::v(ui, r.texts.to_string()));
                     });
                     row.col(|ui| {
-                        ui.label(r.translated.to_string());
+                        ui.label(rtl::v(ui, r.translated.to_string()));
                     });
                     row.col(|ui| {
-                        ui.label(&r.source);
+                        ui.label(rtl::v(ui, &r.source));
                     });
                     row.col(|ui| {
-                        ui.label(&r.state);
+                        ui.label(rtl::v(ui, &r.state));
                     });
                 });
             });
@@ -761,7 +776,7 @@ impl XimodApp {
         let set = doc.scripts.as_ref();
         let script = set.and_then(|s| s.script(&e.edid));
         let (Some(set), Some(script)) = (set, script) else {
-            ui.label(egui::RichText::new(self.i18n.t("script-tab-none")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("script-tab-none"))).weak());
             return None;
         };
         let Ok(p) = &script.pex else {
@@ -769,14 +784,20 @@ impl XimodApp {
         };
         let i = e.index.max(0) as usize;
         // 1: identity.
-        ui.label(egui::RichText::new(self.i18n.localize(&e.comment)).strong());
+        ui.label(egui::RichText::new(rtl::t(self.i18n.localize(&e.comment))).strong());
         let uses = p.uses.get(i).map(Vec::len).unwrap_or(0);
         let shared = p.ident.get(i).copied().unwrap_or(false);
-        ui.label(self.i18n.t_arg("script-uses", "n", &uses.to_string()));
-        ui.label(self.i18n.t_arg(
-            "script-shared",
-            "yesno",
-            &self.i18n.t(if shared { "word-yes" } else { "word-no" }),
+        ui.label(rtl::v(
+            ui,
+            self.i18n.t_arg("script-uses", "n", &uses.to_string()),
+        ));
+        ui.label(rtl::v(
+            ui,
+            self.i18n.t_arg(
+                "script-shared",
+                "yesno",
+                &self.i18n.t(if shared { "word-yes" } else { "word-no" }),
+            ),
         ));
         ui.add_space(4.0);
         // 3: the source.
@@ -786,25 +807,32 @@ impl XimodApp {
             ui.add_space(4.0);
             ui.add_enabled(
                 enabled,
-                egui::Checkbox::new(copy, self.i18n.t("script-copy-to-source")),
+                egui::Checkbox::new(copy, rtl::t(self.i18n.t("script-copy-to-source"))),
             )
             .changed()
         };
         let Some((file, text)) = set.source_text(&script.name, game) else {
-            ui.label(egui::RichText::new(self.i18n.t("script-source-none")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("script-source-none"))).weak());
             return changed(ui, &mut copy, false).then_some(copy);
         };
         let lines: Vec<&str> = text.lines().collect();
         let quoted = format!("\"{}\"", crate::scripts::papyrus_escape(&e.source));
         let Some(at) = lines.iter().position(|l| l.contains(&quoted)) else {
             ui.label(
-                egui::RichText::new(self.i18n.t_arg("script-source-nomatch", "file", &file)).weak(),
+                egui::RichText::new(rtl::v(
+                    ui,
+                    self.i18n.t_arg("script-source-nomatch", "file", &file),
+                ))
+                .weak(),
             );
             return changed(ui, &mut copy, true).then_some(copy);
         };
-        ui.label(self.i18n.t_args(
-            "script-source-at",
-            &[("file", &file), ("line", &(at + 1).to_string())],
+        ui.label(rtl::v(
+            ui,
+            self.i18n.t_args(
+                "script-source-at",
+                &[("file", &file), ("line", &(at + 1).to_string())],
+            ),
         ));
         source_lines(
             ui,
@@ -821,8 +849,10 @@ impl XimodApp {
     /// source read-only with the instruction in blue, the lines it gives
     /// and where the literal is in the compiled form.
     fn sctx_tab(&self, ui: &mut egui::Ui, doc: &Doc, e: &crate::tm::TmEntry) {
-        ui.label(egui::RichText::new(format!("{} · {:08X}", e.edid, e.formid)).strong());
-        ui.label(self.i18n.localize(&e.comment));
+        ui.label(
+            egui::RichText::new(rtl::v(ui, format!("{} · {:08X}", e.edid, e.formid))).strong(),
+        );
+        ui.label(rtl::v(ui, self.i18n.localize(&e.comment)));
         let Some(map) = self.sctx_scripts(doc) else {
             return;
         };
@@ -861,28 +891,34 @@ impl XimodApp {
             .map(|s| format!("\"{}\"", decode(&s.bytes)))
             .collect();
         ui.add(
-            egui::Label::new(self.i18n.t_arg("sctx-lines", "list", &list.join(" · ")))
-                .wrap_mode(egui::TextWrapMode::Wrap),
+            egui::Label::new(rtl::v(
+                ui,
+                self.i18n.t_arg("sctx-lines", "list", &list.join(" · ")),
+            ))
+            .wrap_mode(egui::TextWrapMode::Wrap),
         );
         match lit.compiled {
             Some((pos, _)) => {
-                ui.label(self.i18n.t_args(
-                    "sctx-compiled-at",
-                    &[
-                        ("pos", &pos.to_string()),
-                        ("len", &(lit.end - lit.start).to_string()),
-                    ],
+                ui.label(rtl::v(
+                    ui,
+                    self.i18n.t_args(
+                        "sctx-compiled-at",
+                        &[
+                            ("pos", &pos.to_string()),
+                            ("len", &(lit.end - lit.start).to_string()),
+                        ],
+                    ),
                 ));
             }
             None => {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    self.i18n.t("sctx-compiled-none"),
+                    rtl::v(ui, self.i18n.t("sctx-compiled-none")),
                 );
             }
         }
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(self.i18n.t("sctx-source-title")).weak());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("sctx-source-title"))).weak());
         let text = decode(src.strip_suffix(&[0]).unwrap_or(src));
         let lines: Vec<&str> = text.lines().collect();
         egui::ScrollArea::vertical()
@@ -961,7 +997,7 @@ fn source_lines(
                     normal
                 };
                 let resp = ui.label(
-                    egui::RichText::new(format!("{n:>5}  {}", l.trim_end()))
+                    egui::RichText::new(rtl::v(ui, format!("{n:>5}  {}", l.trim_end())))
                         .monospace()
                         .color(color),
                 );

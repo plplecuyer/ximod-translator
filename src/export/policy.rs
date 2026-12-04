@@ -26,6 +26,13 @@ pub struct ExportPolicy {
     /// D-100): the output is converted, the document and the mod
     /// dictionary are not; never remembered.
     pub zh: Option<crate::text::zh::ZhConv>,
+    /// « Écrire la traduction partagée (sans Perso) pour cet export »
+    /// (B-26, R-B26-06): the lines that use their Perso write their
+    /// translation instead; never remembered.
+    pub no_perso: bool,
+    /// The output of a variant (B-27, R-B27-07 / 08): its index in the
+    /// declared variants; `None`, the common translation.
+    pub variant: Option<u8>,
 }
 
 /// The identifier a debugging export puts before each text (R-A22-01).
@@ -171,11 +178,17 @@ impl ExportPolicy {
     pub fn filtered<'a>(&self, tm: &'a TranslationMemory) -> Cow<'a, TranslationMemory> {
         // A text document keeps its own line-ending setting (R-T02).
         let eol = tm.meta.source_format != "text";
+        let var_name: Option<&str> = self
+            .variant
+            .and_then(|i| tm.meta.variants.get(i as usize))
+            .map(|d| d.name.as_str());
         let needs_copy = self.ids.is_some()
             || self.zh.is_some()
+            || var_name.is_some()
             || tm.entries.iter().any(|e| {
                 e.is_translated()
                     && (!self.exportable(e)
+                        || self.gives_perso(e)
                         || (eol && source_line_endings(&e.source, &e.trans).is_some()))
             });
         if !needs_copy {
@@ -184,8 +197,25 @@ impl ExportPolicy {
         let mut copy = tm.clone();
         let game = crate::games::Game::from_id(&tm.meta.game);
         for e in copy.entries.iter_mut() {
+            // A line with a text in the variant writes it, whatever its
+            // status but Ignoré (R-B27-08).
+            let in_variant: Option<String> = var_name
+                .and_then(|n| crate::variants::text(e, n))
+                .filter(|_| !e.unused && status::derive(e) != Status::Ignored)
+                .map(str::to_string);
             if e.is_translated() && !self.exportable(e) {
                 e.trans.clear();
+            }
+            // Perso (B-26, D-127): the game gets the text effective.
+            if self.gives_perso(e) {
+                e.trans = e.perso.clone();
+            }
+            if let Some(t) = in_variant {
+                e.trans = t;
+                e.set_translated_flags(true);
+                if Status::Validated.applicable_to(e) {
+                    status::set(e, Status::Validated);
+                }
             }
             if eol && let Some(t) = source_line_endings(&e.source, &e.trans) {
                 e.trans = t;
@@ -282,6 +312,20 @@ impl ExportPolicy {
             .filter(|(_, e)| self.exportable(e) && starts_with_id(&e.trans))
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// Whether the line, exported, writes its Perso (R-B26-06): it uses it,
+    /// it is exported by its status, and « sans Perso » is not asked.
+    pub fn gives_perso(&self, e: &TmEntry) -> bool {
+        !self.no_perso && crate::perso::uses(e) && self.exportable(e)
+    }
+
+    /// The exported lines that use their Perso (the export dialog).
+    pub fn perso_lines(&self, tm: &TranslationMemory) -> usize {
+        tm.entries
+            .iter()
+            .filter(|e| crate::perso::uses(e) && self.exportable(e))
+            .count()
     }
 
     pub fn counts(&self, tm: &TranslationMemory) -> ExportCounts {
@@ -539,5 +583,47 @@ mod tests {
         assert_eq!(c.by_status[Status::BySimilarity.index()], 1);
         assert_eq!(c.by_status[Status::Custom.index()], 1);
         assert_eq!(c.by_status[Status::Pending.index()], 0);
+    }
+
+    /// T-B26-02 (R-B26-06): the lines that use their Perso write it, the
+    /// others their translation; « sans Perso », none; an excluded line
+    /// writes nothing of it.
+    #[test]
+    fn the_export_writes_the_perso_used() {
+        let mk = |tr: &str, perso: &str, on: bool, st: Status| {
+            let mut e = TmEntry {
+                source: "Hello".into(),
+                trans: tr.into(),
+                perso: perso.into(),
+                perso_on: on,
+                ..Default::default()
+            };
+            status::set(&mut e, st);
+            e
+        };
+        let tm = TranslationMemory::new(
+            vec![
+                mk("Bonjour", "Salut", true, Status::Validated),
+                mk("Bonsoir", "Yo", false, Status::Validated),
+                mk("Coucou", "Hé", true, Status::Pending),
+            ],
+            Default::default(),
+        );
+        let p = ExportPolicy::validated_only();
+        assert_eq!(p.perso_lines(&tm), 1);
+        let out = p.filtered(&tm);
+        let t: Vec<&str> = out.entries.iter().map(|e| e.trans.as_str()).collect();
+        assert_eq!(t, ["Salut", "Bonsoir", ""]);
+        let shared = ExportPolicy {
+            no_perso: true,
+            ..p
+        };
+        let out = shared.filtered(&tm);
+        let t: Vec<&str> = out.entries.iter().map(|e| e.trans.as_str()).collect();
+        assert_eq!(t, ["Bonjour", "Bonsoir", ""]);
+        assert!(
+            matches!(shared.filtered(&tm), Cow::Owned(_)),
+            "the excluded line"
+        );
     }
 }

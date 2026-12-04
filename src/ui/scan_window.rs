@@ -4,6 +4,7 @@
 //! file (what the stack would make of it), the files opened on demand,
 //! the CSV.
 
+use crate::ui::rtl;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -47,7 +48,9 @@ pub(crate) fn table_row(
         let r = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(*w, h));
         ui.put(
             r,
-            egui::Label::new(cell.clone()).truncate().selectable(false),
+            egui::Label::new(rtl::v(ui, cell.clone()))
+                .truncate()
+                .selectable(false),
         );
         x += w + GAP;
     }
@@ -290,35 +293,35 @@ impl XimodApp {
         let mut do_list = false;
         let mut do_stop = false;
         ui.horizontal(|ui| {
-            ui.label(&l_dir);
+            ui.label(rtl::v(ui, &l_dir));
             ui.add_enabled(
                 !running,
                 egui::TextEdit::singleline(&mut self.scan_win.dir).desired_width(520.0),
             );
             if ui
-                .add_enabled(!running, egui::Button::new(&l_browse))
+                .add_enabled(!running, egui::Button::new(rtl::t(&l_browse)))
                 .clicked()
                 && let Some(p) = rfd::FileDialog::new().pick_folder()
             {
                 self.scan_win.dir = p.display().to_string();
             }
             if running {
-                if ui.button(&l_stop).clicked() {
+                if ui.button(rtl::t(&l_stop)).clicked() {
                     do_stop = true;
                 }
-            } else if ui.button(&l_run).clicked() {
+            } else if ui.button(rtl::t(&l_run)).clicked() {
                 do_list = true;
             }
         });
         let mut opts = self.scan_win.opts.unwrap_or_default();
         ui.add_enabled_ui(!running, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut opts.plugins, &l_plugins);
-                ui.checkbox(&mut opts.texts, &l_texts);
-                ui.checkbox(&mut opts.scripts, &l_scripts);
-                ui.checkbox(&mut opts.dsd, &l_dsd);
-                ui.checkbox(&mut opts.subdirs, &l_subdirs);
-                ui.label(egui::RichText::new(&pair).weak());
+                ui.checkbox(&mut opts.plugins, rtl::t(&l_plugins));
+                ui.checkbox(&mut opts.texts, rtl::t(&l_texts));
+                ui.checkbox(&mut opts.scripts, rtl::t(&l_scripts));
+                ui.checkbox(&mut opts.dsd, rtl::t(&l_dsd));
+                ui.checkbox(&mut opts.subdirs, rtl::t(&l_subdirs));
+                ui.label(egui::RichText::new(rtl::v(ui, &pair)).weak());
             });
         });
         self.scan_win.opts = Some(opts);
@@ -329,11 +332,11 @@ impl XimodApp {
             let (yes, no) = (t("btn-yes"), t("btn-no"));
             let mut answer = None;
             ui.horizontal(|ui| {
-                ui.colored_label(ui.visuals().warn_fg_color, msg);
-                if ui.button(&yes).clicked() {
+                ui.colored_label(ui.visuals().warn_fg_color, rtl::v(ui, msg));
+                if ui.button(rtl::t(&yes)).clicked() {
                     answer = Some(true);
                 }
-                if ui.button(&no).clicked() {
+                if ui.button(rtl::t(&no)).clicked() {
                     answer = Some(false);
                 }
             });
@@ -380,10 +383,10 @@ impl XimodApp {
             if stopped {
                 s = self.i18n.dash(&s, &t("scan-stopped"));
             }
-            ui.label(egui::RichText::new(s).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, s)).strong());
         }
         if let Some(m) = &self.scan_win.message {
-            ui.label(egui::RichText::new(m).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, m)).weak());
         }
         ui.separator();
         // The buttons, under the table.
@@ -405,7 +408,7 @@ impl XimodApp {
                     if ui
                         .add_enabled(
                             !self.scan_win.selected.is_empty(),
-                            egui::Button::new(&l_open),
+                            egui::Button::new(rtl::t(&l_open)),
                         )
                         .clicked()
                     {
@@ -415,7 +418,10 @@ impl XimodApp {
                         r.kind == Kind::Plugin && matches!(r.state, State::Todo | State::Almost)
                     });
                     if ui
-                        .add_enabled(any_todo && !running, egui::Button::new(&l_open_todo))
+                        .add_enabled(
+                            any_todo && !running,
+                            egui::Button::new(rtl::t(&l_open_todo)),
+                        )
                         .clicked()
                     {
                         open_todo = true;
@@ -425,14 +431,14 @@ impl XimodApp {
                     if ui
                         .add_enabled(
                             !self.scan_win.reports.is_empty() && !running,
-                            egui::Button::new(&l_export),
+                            egui::Button::new(rtl::t(&l_export)),
                         )
                         .clicked()
                     {
                         export = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(&l_close).clicked() {
+                        if ui.button(rtl::t(&l_close)).clicked() {
                             close = true;
                         }
                     });
@@ -506,7 +512,7 @@ impl XimodApp {
                     .collect();
                 let head: Vec<egui::RichText> = heads
                     .iter()
-                    .map(|h| egui::RichText::new(h).strong())
+                    .map(|h| egui::RichText::new(rtl::t(h)).strong())
                     .collect();
                 table_row(
                     ui,
@@ -526,7 +532,7 @@ impl XimodApp {
                                 .iter()
                                 .enumerate()
                                 .map(|(k, c)| {
-                                    let t = egui::RichText::new(c);
+                                    let t = egui::RichText::new(rtl::t(c));
                                     if k == 0 { t } else { t.small() }
                                 })
                                 .collect();
@@ -541,7 +547,7 @@ impl XimodApp {
                             let resp = if tips[i].is_empty() {
                                 resp
                             } else {
-                                resp.on_hover_text(&tips[i])
+                                resp.on_hover_text(rtl::tip(&tips[i]))
                             };
                             if resp.double_clicked() {
                                 clicked = Some((i, egui::Modifiers::NONE, true));
@@ -601,7 +607,10 @@ impl XimodApp {
             let path = PathBuf::from(self.scan_win.csv.trim());
             let csv = scan::to_csv(&self.scan_win.reports);
             self.scan_win.message = Some(
-                match crate::config::paths::write_atomic(&path, csv.as_bytes()) {
+                match crate::config::paths::write_atomic(
+                    &path,
+                    crate::i18n::strip_isolates(&csv).as_bytes(),
+                ) {
                     Ok(()) => self
                         .i18n
                         .t_arg("scan-exported", "path", &path.display().to_string()),

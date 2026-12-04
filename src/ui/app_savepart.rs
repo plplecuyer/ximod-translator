@@ -1,6 +1,7 @@
 //! Fichier ▸ Enregistrer une partie… (B-10): the modal dialog — scope,
 //! statuses, records and field, the file and its preview — and the write.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -109,7 +110,7 @@ impl XimodApp {
         let mut save = false;
         let mut cancel = false;
         let mut browse = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -124,7 +125,7 @@ impl XimodApp {
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.set_min_width(label_w);
-                            ui.label(egui::RichText::new(text).strong());
+                            ui.label(egui::RichText::new(rtl::v(ui, text)).strong());
                         },
                     );
                 };
@@ -145,7 +146,7 @@ impl XimodApp {
                             ui.radio_value(
                                 &mut dlg.choices.scope,
                                 scope,
-                                self.i18n.t_arg(key, "n", &fmt(count)),
+                                rtl::t(self.i18n.t_arg(key, "n", &fmt(count))),
                             );
                         });
                     }
@@ -171,13 +172,13 @@ impl XimodApp {
                         if ui
                             .add(
                                 egui::Button::new(
-                                    egui::RichText::new(s.glyph()).color(fg).size(13.0),
+                                    egui::RichText::new(rtl::t(s.glyph())).color(fg).size(13.0),
                                 )
                                 .fill(fill)
                                 .selected(on)
                                 .min_size(egui::vec2(22.0, 20.0)),
                             )
-                            .on_hover_text(self.i18n.t(s.legend_key()))
+                            .on_hover_text(rtl::tip(self.i18n.t(s.legend_key())))
                             .clicked()
                         {
                             dlg.choices.statuses[s.index()] = !on;
@@ -196,8 +197,8 @@ impl XimodApp {
                             .as_ref()
                             .is_some_and(|r| r.contains(rec));
                         if ui
-                            .selectable_label(on, egui::RichText::new(rec).monospace())
-                            .on_hover_text(fmt(*count))
+                            .selectable_label(on, egui::RichText::new(rtl::t(rec)).monospace())
+                            .on_hover_text(rtl::tip(fmt(*count)))
                             .clicked()
                         {
                             let set = dlg.choices.records.get_or_insert_with(BTreeSet::new);
@@ -214,7 +215,7 @@ impl XimodApp {
                     if ui
                         .selectable_label(
                             dlg.choices.records.is_none(),
-                            self.i18n.t("savepart-records-all"),
+                            rtl::t(self.i18n.t("savepart-records-all")),
                         )
                         .clicked()
                     {
@@ -234,14 +235,14 @@ impl XimodApp {
                     let all_l = self.i18n.t("savepart-field-all");
                     egui::ComboBox::from_id_salt("ximod-savepart-field")
                         .width(120.0)
-                        .selected_text(dlg.choices.field.clone().unwrap_or(all_l.clone()))
+                        .selected_text(rtl::t(dlg.choices.field.clone().unwrap_or(all_l.clone())))
                         .show_field(ui, |ui| {
-                            ui.selectable_value(&mut dlg.choices.field, None, all_l);
+                            ui.selectable_value(&mut dlg.choices.field, None, rtl::t(all_l));
                             for f in &fields {
                                 ui.selectable_value(
                                     &mut dlg.choices.field,
                                     Some(f.clone()),
-                                    egui::RichText::new(f).monospace(),
+                                    egui::RichText::new(rtl::t(f)).monospace(),
                                 );
                             }
                         });
@@ -257,7 +258,7 @@ impl XimodApp {
                     {
                         dlg.error = None;
                     }
-                    if ui.button(self.i18n.t("savepart-browse")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("savepart-browse"))).clicked() {
                         browse = true;
                     }
                 });
@@ -265,19 +266,19 @@ impl XimodApp {
                     ui.add_space(label_w + ui.spacing().item_spacing.x);
                     ui.vertical(|ui| {
                         ui.label(
-                            egui::RichText::new(self.i18n.t("savepart-format-hint"))
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("savepart-format-hint")))
                                 .weak()
                                 .small(),
                         );
                         ui.checkbox(
                             &mut dlg.choices.keep_source,
-                            self.i18n.t("savepart-keep-source"),
+                            rtl::t(self.i18n.t("savepart-keep-source")),
                         )
-                        .on_hover_text(self.i18n.t("savepart-keep-source-tip"));
+                        .on_hover_text(rtl::tip(self.i18n.t("savepart-keep-source-tip")));
                     });
                 });
                 if let Some(e) = &dlg.error {
-                    ui.colored_label(ui.visuals().error_fg_color, e);
+                    ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
                 }
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -299,20 +300,23 @@ impl XimodApp {
                                 "savepart-preview-detail",
                                 &[("records", &recs.join(", ")), ("statuses", &sts.join(", "))],
                             );
-                            ui.label(self.i18n.dash(
-                                &self.i18n.t_arg("savepart-preview", "n", &fmt(lines.len())),
-                                &detail,
+                            ui.label(rtl::v(
+                                ui,
+                                self.i18n.dash(
+                                    &self.i18n.t_arg("savepart-preview", "n", &fmt(lines.len())),
+                                    &detail,
+                                ),
                             ));
                         }
                         _ => {
                             ui.colored_label(
                                 ui.visuals().warn_fg_color,
-                                self.i18n.t("savepart-none"),
+                                rtl::v(ui, self.i18n.t("savepart-none")),
                             );
                         }
                     }
                     ui.label(
-                        egui::RichText::new(self.i18n.t("savepart-note"))
+                        egui::RichText::new(rtl::v(ui, self.i18n.t("savepart-note")))
                             .weak()
                             .small(),
                     );
@@ -331,7 +335,7 @@ impl XimodApp {
                     row,
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| {
-                        if ui.button(self.i18n.t("btn-cancel")).clicked() || esc {
+                        if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() || esc {
                             cancel = true;
                         }
                         let ok = n > 0 && !dlg.path.trim().is_empty();
@@ -339,11 +343,11 @@ impl XimodApp {
                             .add_enabled(
                                 ok,
                                 egui::Button::new(
-                                    egui::RichText::new(self.i18n.t_arg(
+                                    egui::RichText::new(rtl::t(self.i18n.t_arg(
                                         "savepart-save",
                                         "n",
                                         &fmt(n),
-                                    ))
+                                    )))
                                     .strong(),
                                 ),
                             )

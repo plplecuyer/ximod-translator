@@ -3,6 +3,7 @@
 //! and the title case lists of Paramètres › Avancé.
 
 use crate::ui::keys::TakeCmd as _;
+use crate::ui::rtl;
 use eframe::egui;
 
 use super::{XimodApp, confirm_buttons};
@@ -291,7 +292,7 @@ impl XimodApp {
             self.i18n.t("btn-cancel"),
         );
         let mut choice = None;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -301,20 +302,20 @@ impl XimodApp {
                 egui::Grid::new("ximod-affix")
                     .num_columns(2)
                     .show(ui, |ui| {
-                        ui.label(&lbl_prefix);
+                        ui.label(rtl::v(ui, &lbl_prefix));
                         ui.add(egui::TextEdit::singleline(&mut d.prefix).desired_width(260.0));
                         ui.end_row();
-                        ui.label(&lbl_suffix);
+                        ui.label(rtl::v(ui, &lbl_suffix));
                         ui.add(egui::TextEdit::singleline(&mut d.suffix).desired_width(260.0));
                         ui.end_row();
                     });
                 if add {
-                    ui.checkbox(&mut d.no_repeat, &lbl_no_repeat);
+                    ui.checkbox(&mut d.no_repeat, rtl::t(&lbl_no_repeat));
                 }
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(&targets).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, &targets)).weak());
                 if let Some(p) = &preview_l {
-                    ui.add(egui::Label::new(egui::RichText::new(p).italics()).wrap());
+                    ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, p)).italics()).wrap());
                 }
                 ui.add_space(8.0);
                 let (ok, cancel) = confirm_buttons(ui, &ok_l, &cancel_l);
@@ -361,39 +362,46 @@ impl XimodApp {
         let title = self.i18n.t("zh-title");
         let (ok_l, cancel_l) = (self.i18n.t("zh-apply"), self.i18n.t("btn-cancel"));
         let mut choice = None;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.set_max_width(480.0);
-                ui.label(egui::RichText::new(self.i18n.t("zh-conversion")).strong());
+                ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("zh-conversion"))).strong());
                 for c in ZhConv::ALL {
                     if c == ZhConv::T2s {
                         ui.add_space(2.0);
                     }
-                    ui.radio_value(&mut d.conv, c, self.i18n.t(c.i18n_key()));
+                    ui.radio_value(&mut d.conv, c, rtl::t(self.i18n.t(c.i18n_key())));
                 }
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(self.i18n.t("zh-scope")).strong());
+                ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("zh-scope"))).strong());
                 ui.horizontal(|ui| {
                     for s in [Scope::Selection, Scope::View, Scope::Document] {
                         let n = lines_of(s).len();
                         let label = format!("{} ({n})", self.i18n.t(s.i18n_key()));
                         ui.add_enabled_ui(n > 0, |ui| {
-                            ui.radio_value(&mut d.scope, s, label);
+                            ui.radio_value(&mut d.scope, s, rtl::t(label));
                         });
                     }
                 });
                 if let Some((before, after)) = &example {
                     ui.add_space(6.0);
-                    ui.label(egui::RichText::new(self.i18n.t("zh-example")).weak());
-                    ui.add(egui::Label::new(before.as_str()).wrap());
-                    ui.add(egui::Label::new(egui::RichText::new(after.as_str()).strong()).wrap());
+                    ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("zh-example"))).weak());
+                    ui.add(egui::Label::new(rtl::v(ui, before.as_str())).wrap());
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(rtl::v(ui, after.as_str())).strong())
+                            .wrap(),
+                    );
                 }
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(self.i18n.t("zh-kept")).weak().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, self.i18n.t("zh-kept")))
+                        .weak()
+                        .small(),
+                );
                 ui.add_space(8.0);
                 let (ok, cancel) = confirm_buttons(ui, &ok_l, &cancel_l);
                 if ok {
@@ -426,16 +434,16 @@ impl XimodApp {
             if cmd.starts_group() {
                 ui.separator();
             }
-            let mut b = egui::Button::new(label);
+            let mut b = egui::Button::new(rtl::t(label));
             if !k.is_empty() {
-                b = b.shortcut_text(k);
+                b = b.shortcut_text(rtl::t(k));
             }
             let enabled = *cmd != Command::Chinese || zh_ok;
             let resp = ui.add_enabled(enabled, b);
             let resp = if enabled {
                 resp
             } else {
-                resp.on_disabled_hover_text(self.i18n.t("zh-needs-chinese"))
+                resp.on_disabled_hover_text(rtl::tip(self.i18n.t("zh-needs-chinese")))
             };
             if resp.clicked() {
                 pick = Some(*cmd);

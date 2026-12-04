@@ -292,6 +292,7 @@ pub fn remember(cfg: &AppConfig, o: &mut Opened) {
     let dict = DictStack::mod_dict_path(&o.path, &o.settings, &cfg.mod_base_dir());
     if dict.is_file() {
         let extra = crate::basedb::peek_extra(&dict);
+        extra.declared_into(&mut o.tm.meta);
         o.tm.meta.vmad = extra.vmad.unwrap_or(false);
         if let Some(r) = extra.rules {
             o.tm.meta.rules = r;
@@ -356,13 +357,14 @@ pub struct Applied {
 /// the opening) on the lines of `o`, in memory only.
 pub fn apply(o: &mut Opened, stack: Option<&DictStack>, plan: &Plan) -> Applied {
     let vmad_on = o.tm.meta.vmad;
+    let names: Vec<String> = o.tm.meta.variants.iter().map(|d| d.name.clone()).collect();
     let es = &mut o.tm.entries;
     // The VMAD lines (C-08) and the exclusion rules (B-18): lifted around
     // the filling, laid after it.
     crate::vmad_lock::release(es);
     plan.release(es);
     let report = match stack {
-        Some(s) => s.auto_translate_entries(es, &mut Vec::new()),
+        Some(s) => s.auto_translate_declared(es, &mut Vec::new(), &names),
         None => StackReport::default(),
     };
     plan.lay(es);

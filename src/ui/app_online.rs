@@ -3,6 +3,7 @@
 //! the job polled each frame and applied as one undoable operation, the
 //! « Tester… » of the settings, and the FOMOD window's request.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -918,7 +919,7 @@ impl XimodApp {
         let mut choice = None;
         let oui = self.i18n.t("btn-yes");
         let non = self.i18n.t("btn-no");
-        egui::Window::new(self.i18n.t("online-title"))
+        egui::Window::new(rtl::t(self.i18n.t("online-title")))
             .id(egui::Id::unique(id))
             .collapsible(false)
             .resizable(false)
@@ -927,7 +928,7 @@ impl XimodApp {
             .show(ctx, |ui| {
                 ui.set_max_width(460.0);
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(msg).wrap());
+                ui.add(egui::Label::new(rtl::v(ui, msg)).wrap());
                 ui.add_space(8.0);
                 super::app_remember::remember_box(ui, &self.i18n, &mut self.remember_draft, q);
                 ui.add_space(8.0);
@@ -1098,7 +1099,7 @@ impl XimodApp {
                 r.summary.clone(),
             )
         });
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .id(egui::Id::unique("ximod-online-dialog"))
             .collapsible(false)
             .resizable(true)
@@ -1109,91 +1110,110 @@ impl XimodApp {
                 ui.set_min_width(620.0);
                 ui.add_enabled_ui(!running, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(i18n.t("online-scope")).strong());
-                        ui.radio_value(&mut new_scope, Scope::Line, i18n.t("online-scope-line"));
+                        ui.label(egui::RichText::new(rtl::v(ui, i18n.t("online-scope"))).strong());
+                        ui.radio_value(
+                            &mut new_scope,
+                            Scope::Line,
+                            rtl::t(i18n.t("online-scope-line")),
+                        );
                         ui.radio_value(
                             &mut new_scope,
                             Scope::Selection,
-                            i18n.t_arg("online-scope-selection", "n", &n_sel.to_string()),
+                            rtl::t(i18n.t_arg("online-scope-selection", "n", &n_sel.to_string())),
                         );
                         ui.radio_value(
                             &mut new_scope,
                             Scope::View,
-                            i18n.t_arg("online-scope-view", "n", &n_view.to_string()),
+                            rtl::t(i18n.t_arg("online-scope-view", "n", &n_view.to_string())),
                         );
                         ui.radio_value(
                             &mut new_scope,
                             Scope::Document,
-                            i18n.t_args(
+                            rtl::t(i18n.t_args(
                                 "online-scope-document",
                                 &[("n", &n_doc.to_string()), ("total", &n_total.to_string())],
-                            ),
+                            )),
                         );
                     });
-                    ui.checkbox(&mut only, i18n.t("online-only-untranslated"));
+                    ui.checkbox(&mut only, rtl::t(i18n.t("online-only-untranslated")));
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(i18n.t("online-service")).strong());
-                        ui.label(&service_label);
-                        ui.label(egui::RichText::new(&pair).weak());
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, i18n.t("online-service"))).strong(),
+                        );
+                        ui.label(rtl::v(ui, &service_label));
+                        ui.label(egui::RichText::new(rtl::v(ui, &pair)).weak());
                     });
                 });
                 ui.add_space(4.0);
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new(i18n.t("online-estimate-title")).strong());
-                    ui.label(i18n.t_args(
-                        "online-estimate",
-                        &[
-                            ("lines", &est_lines.to_string()),
-                            ("unique", &est_unique.to_string()),
-                            ("chars", &est_chars.to_string()),
-                            ("requests", &est_requests.to_string()),
-                            ("batch", &cfg.max_lines.to_string()),
-                            ("max", &cfg.max_chars.to_string()),
-                        ],
+                    ui.label(
+                        egui::RichText::new(rtl::v(ui, i18n.t("online-estimate-title"))).strong(),
+                    );
+                    ui.label(rtl::v(
+                        ui,
+                        i18n.t_args(
+                            "online-estimate",
+                            &[
+                                ("lines", &est_lines.to_string()),
+                                ("unique", &est_unique.to_string()),
+                                ("chars", &est_chars.to_string()),
+                                ("requests", &est_requests.to_string()),
+                                ("batch", &cfg.max_lines.to_string()),
+                                ("max", &cfg.max_chars.to_string()),
+                            ],
+                        ),
                     ));
                     ui.label(
-                        egui::RichText::new(i18n.t_args(
-                            "online-protected",
-                            &[
-                                ("tags", &est_tags.to_string()),
-                                ("numbers", &est_nums.to_string()),
-                                ("newlines", &est_nl.to_string()),
-                            ],
+                        egui::RichText::new(rtl::v(
+                            ui,
+                            i18n.t_args(
+                                "online-protected",
+                                &[
+                                    ("tags", &est_tags.to_string()),
+                                    ("numbers", &est_nums.to_string()),
+                                    ("newlines", &est_nl.to_string()),
+                                ],
+                            ),
                         ))
                         .weak(),
                     );
                     ui.label(
-                        egui::RichText::new(i18n.t_args(
-                            "online-skipped",
-                            &[
-                                ("locked", &skipped.locked.to_string()),
-                                ("done", &skipped.done.to_string()),
-                            ],
+                        egui::RichText::new(rtl::v(
+                            ui,
+                            i18n.t_args(
+                                "online-skipped",
+                                &[
+                                    ("locked", &skipped.locked.to_string()),
+                                    ("done", &skipped.done.to_string()),
+                                ],
+                            ),
                         ))
                         .weak(),
                     );
                     if cached > 0 {
                         ui.label(
-                            egui::RichText::new(i18n.t_arg(
-                                "online-cache-will",
-                                "n",
-                                &cached.to_string(),
+                            egui::RichText::new(rtl::v(
+                                ui,
+                                i18n.t_arg("online-cache-will", "n", &cached.to_string()),
                             ))
                             .weak(),
                         );
                     }
                     ui.label(
-                        egui::RichText::new(i18n.t_args(
-                            "online-session",
-                            &[
-                                ("chars", &session_chars.to_string()),
-                                ("limit", &cfg.session_warn.to_string()),
-                            ],
+                        egui::RichText::new(rtl::v(
+                            ui,
+                            i18n.t_args(
+                                "online-session",
+                                &[
+                                    ("chars", &session_chars.to_string()),
+                                    ("limit", &cfg.session_warn.to_string()),
+                                ],
+                            ),
                         ))
                         .weak(),
                     );
-                    ui.label(egui::RichText::new(i18n.t("online-status-hint")).weak());
+                    ui.label(egui::RichText::new(rtl::v(ui, i18n.t("online-status-hint"))).weak());
                 });
                 ui.add_space(6.0);
                 if let Some((done, total, received, cached, finished, stopped, summary)) = run_info
@@ -1213,10 +1233,9 @@ impl XimodApp {
                     )));
                     if cached > 0 {
                         ui.label(
-                            egui::RichText::new(i18n.t_arg(
-                                "online-cached",
-                                "n",
-                                &cached.to_string(),
+                            egui::RichText::new(rtl::v(
+                                ui,
+                                i18n.t_arg("online-cached", "n", &cached.to_string()),
                             ))
                             .weak(),
                         );
@@ -1237,12 +1256,15 @@ impl XimodApp {
                                 i18n.t_arg("online-stopped", "done", &done.to_string())
                             ));
                         }
-                        ui.label(s);
+                        ui.label(rtl::v(ui, s));
                         for (text, n) in &reasons {
                             ui.label(
-                                egui::RichText::new(i18n.t_args(
-                                    "online-refused-by",
-                                    &[("reason", text), ("n", &n.to_string())],
+                                egui::RichText::new(rtl::v(
+                                    ui,
+                                    i18n.t_args(
+                                        "online-refused-by",
+                                        &[("reason", text), ("n", &n.to_string())],
+                                    ),
                                 ))
                                 .small()
                                 .color(ui.visuals().error_fg_color),
@@ -1272,9 +1294,15 @@ impl XimodApp {
                                                             ),
                                                     );
                                                     ui.label(
-                                                        egui::RichText::new(&row.source).small(),
+                                                        egui::RichText::new(rtl::v(
+                                                            ui,
+                                                            &row.source,
+                                                        ))
+                                                        .small(),
                                                     );
-                                                    ui.label(egui::RichText::new(t).small());
+                                                    ui.label(
+                                                        egui::RichText::new(rtl::v(ui, t)).small(),
+                                                    );
                                                 }
                                                 Err(e) => {
                                                     ui.label(
@@ -1282,10 +1310,14 @@ impl XimodApp {
                                                             .color(ui.visuals().error_fg_color),
                                                     );
                                                     ui.label(
-                                                        egui::RichText::new(&row.source).small(),
+                                                        egui::RichText::new(rtl::v(
+                                                            ui,
+                                                            &row.source,
+                                                        ))
+                                                        .small(),
                                                     );
                                                     ui.label(
-                                                        egui::RichText::new(e)
+                                                        egui::RichText::new(rtl::v(ui, e))
                                                             .small()
                                                             .color(ui.visuals().error_fg_color),
                                                     );
@@ -1302,13 +1334,13 @@ impl XimodApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Fermer waits for the end of the sending (R-D04-03).
                         if ui
-                            .add_enabled(!running, egui::Button::new(i18n.t("btn-close")))
+                            .add_enabled(!running, egui::Button::new(rtl::t(i18n.t("btn-close"))))
                             .clicked()
                         {
                             close = true;
                         }
                         if ui
-                            .add_enabled(running, egui::Button::new(i18n.t("online-stop")))
+                            .add_enabled(running, egui::Button::new(rtl::t(i18n.t("online-stop"))))
                             .clicked()
                         {
                             stop = true;
@@ -1316,7 +1348,7 @@ impl XimodApp {
                         if ui
                             .add_enabled(
                                 !running && est_lines > 0,
-                                egui::Button::new(i18n.t("online-translate")),
+                                egui::Button::new(rtl::t(i18n.t("online-translate"))),
                             )
                             .clicked()
                         {
@@ -1431,7 +1463,7 @@ impl XimodApp {
         let texts: HashMap<&str, String> = keys.iter().map(|k| (*k, self.i18n.t(k))).collect();
         let t = |k: &str| texts.get(k).cloned().unwrap_or_else(|| k.to_string());
         let lw = 150.0_f32;
-        ui.label(egui::RichText::new(t("online-services")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, t("online-services"))).strong());
         ui.add_space(2.0);
         // The services, the usable ones marked; a service per profile.
         let services = self.online_settings_services();
@@ -1450,7 +1482,7 @@ impl XimodApp {
                     crate::icons::DOT
                 };
                 let label = format!("{mark} {}", self.online_settings_label(s));
-                if ui.selectable_label(pick == *s, label).clicked() {
+                if ui.selectable_label(pick == *s, rtl::t(label)).clicked() {
                     pick = s.clone();
                 }
             }
@@ -1471,12 +1503,12 @@ impl XimodApp {
                 .map(|s| (s.clone(), self.online_settings_label(s)))
                 .collect();
             egui::ComboBox::from_id_salt("ximod-online-default")
-                .selected_text(cur)
+                .selected_text(rtl::t(cur))
                 .width(260.0)
                 .show_field(ui, |ui| {
                     ui.selectable_value(&mut self.temp_online.service, None, " ");
                     for (s, l) in labels {
-                        ui.selectable_value(&mut self.temp_online.service, Some(s), l);
+                        ui.selectable_value(&mut self.temp_online.service, Some(s), rtl::t(l));
                     }
                 });
         });
@@ -1490,16 +1522,16 @@ impl XimodApp {
                     .collect();
             let cur = self.i18n.t(self.temp_online.browser_site.i18n_key());
             egui::ComboBox::from_id_salt("ximod-online-browser-site")
-                .selected_text(cur)
+                .selected_text(rtl::t(cur))
                 .width(260.0)
                 .show_field(ui, |ui| {
                     for (s, l) in names {
-                        ui.selectable_value(&mut self.temp_online.browser_site, s, l);
+                        ui.selectable_value(&mut self.temp_online.browser_site, s, rtl::t(l));
                     }
                 });
         });
         ui.label(
-            egui::RichText::new(self.i18n.t("online-browser-hint"))
+            egui::RichText::new(rtl::v(ui, self.i18n.t("online-browser-hint")))
                 .weak()
                 .small(),
         );
@@ -1507,7 +1539,7 @@ impl XimodApp {
         let s = pick;
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new(self.online_settings_label(&s)).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, self.online_settings_label(&s))).strong());
             ui.add_space(2.0);
             if let Service::OpenAI(id) = &s {
                 self.settings_profile(ui, id, lw);
@@ -1521,11 +1553,11 @@ impl XimodApp {
                         .desired_width(300.0),
                 );
                 if ui
-                    .button(if self.online.show_key {
+                    .button(rtl::t(if self.online.show_key {
                         t("online-hide")
                     } else {
                         t("online-show")
-                    })
+                    }))
                     .clicked()
                 {
                     self.online.show_key = !self.online.show_key;
@@ -1537,20 +1569,20 @@ impl XimodApp {
                 _ if self.online_settings_key_optional(&s) => "online-key-optional",
                 _ => "online-key-none",
             };
-            ui.label(egui::RichText::new(t(store_key)).weak().small());
+            ui.label(egui::RichText::new(rtl::v(ui, t(store_key))).weak().small());
             match &s {
                 Service::DeepL => {
                     ui.horizontal(|ui| {
                         self.settings_label(ui, lw, "online-endpoint");
                         egui::ComboBox::from_id_salt("ximod-deepl-endpoint")
-                            .selected_text(&self.temp_online.deepl_endpoint)
+                            .selected_text(rtl::t(&self.temp_online.deepl_endpoint))
                             .width(260.0)
                             .show_field(ui, |ui| {
                                 for e in ["api-free.deepl.com", "api.deepl.com"] {
                                     ui.selectable_value(
                                         &mut self.temp_online.deepl_endpoint,
                                         e.to_string(),
-                                        e,
+                                        rtl::t(e),
                                     );
                                 }
                             });
@@ -1558,14 +1590,14 @@ impl XimodApp {
                     ui.horizontal(|ui| {
                         self.settings_label(ui, lw, "online-formality");
                         egui::ComboBox::from_id_salt("ximod-deepl-formality")
-                            .selected_text(&self.temp_online.deepl_formality)
+                            .selected_text(rtl::t(&self.temp_online.deepl_formality))
                             .width(160.0)
                             .show_field(ui, |ui| {
                                 for e in ["default", "prefer_more", "prefer_less", "more", "less"] {
                                     ui.selectable_value(
                                         &mut self.temp_online.deepl_formality,
                                         e.to_string(),
-                                        e,
+                                        rtl::t(e),
                                     );
                                 }
                             });
@@ -1589,17 +1621,25 @@ impl XimodApp {
                     });
                 }
                 Service::OpenAI(_) => {
-                    ui.label(egui::RichText::new(t("online-openai-hint")).weak().small());
+                    ui.label(
+                        egui::RichText::new(rtl::v(ui, t("online-openai-hint")))
+                            .weak()
+                            .small(),
+                    );
                 }
                 Service::Google => {
-                    ui.label(egui::RichText::new(t("online-google-hint")).weak().small());
+                    ui.label(
+                        egui::RichText::new(rtl::v(ui, t("online-google-hint")))
+                            .weak()
+                            .small(),
+                    );
                 }
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 let testing = self.online.test.is_some();
                 if ui
-                    .add_enabled(!testing, egui::Button::new(t("online-test")))
+                    .add_enabled(!testing, egui::Button::new(rtl::t(t("online-test"))))
                     .clicked()
                 {
                     // The test uses the settings and the profile as typed.
@@ -1623,7 +1663,9 @@ impl XimodApp {
                     } else {
                         ui.visuals().error_fg_color
                     };
-                    ui.add(egui::Label::new(egui::RichText::new(text).color(col)).wrap());
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(rtl::v(ui, text)).color(col)).wrap(),
+                    );
                 }
             });
         });
@@ -1631,9 +1673,9 @@ impl XimodApp {
         // Guards (D-02).
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new(t("online-guards")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, t("online-guards"))).strong());
             ui.horizontal(|ui| {
-                ui.label(t("online-max-chars"));
+                ui.label(rtl::v(ui, t("online-max-chars")));
                 let mut v = self.temp_online.max_chars as i32;
                 if ui
                     .add(egui::DragValue::new(&mut v).range(100..=100_000).speed(50))
@@ -1642,7 +1684,7 @@ impl XimodApp {
                     self.temp_online.max_chars = v as usize;
                 }
                 ui.add_space(12.0);
-                ui.label(t("online-max-lines"));
+                ui.label(rtl::v(ui, t("online-max-lines")));
                 let mut v = self.temp_online.max_lines as i32;
                 if ui
                     .add(egui::DragValue::new(&mut v).range(1..=1000).speed(1))
@@ -1651,7 +1693,7 @@ impl XimodApp {
                     self.temp_online.max_lines = v as usize;
                 }
                 ui.add_space(12.0);
-                ui.label(t("online-max-rpm"));
+                ui.label(rtl::v(ui, t("online-max-rpm")));
                 let mut v = self.temp_online.max_rpm as i32;
                 if ui
                     .add(egui::DragValue::new(&mut v).range(1..=600).speed(1))
@@ -1661,7 +1703,7 @@ impl XimodApp {
                 }
             });
             ui.horizontal(|ui| {
-                ui.label(t("online-warn-session"));
+                ui.label(rtl::v(ui, t("online-warn-session")));
                 let mut v = self.temp_online.session_warn as i32;
                 if ui
                     .add(
@@ -1673,17 +1715,20 @@ impl XimodApp {
                 {
                     self.temp_online.session_warn = v as usize;
                 }
-                ui.label(t("online-warn-session-unit"));
+                ui.label(rtl::v(ui, t("online-warn-session-unit")));
             });
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut self.temp_online.protect_tags, t("online-protect-tags"));
+                ui.checkbox(
+                    &mut self.temp_online.protect_tags,
+                    rtl::t(t("online-protect-tags")),
+                );
                 ui.checkbox(
                     &mut self.temp_online.protect_numbers,
-                    t("online-protect-numbers"),
+                    rtl::t(t("online-protect-numbers")),
                 );
                 ui.checkbox(
                     &mut self.temp_online.protect_newlines,
-                    t("online-protect-newlines"),
+                    rtl::t(t("online-protect-newlines")),
                 );
             });
         });
@@ -1691,7 +1736,7 @@ impl XimodApp {
         // Network.
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new(t("online-network")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, t("online-network"))).strong());
             ui.horizontal(|ui| {
                 self.settings_label(ui, lw, "online-proxy");
                 let hint = std::env::var("HTTPS_PROXY")
@@ -1700,7 +1745,7 @@ impl XimodApp {
                     .unwrap_or_else(|_| "http://proxy:3128".to_string());
                 ui.add(
                     egui::TextEdit::singleline(&mut self.temp_online.proxy)
-                        .hint_text(hint)
+                        .hint_text(rtl::t(hint))
                         .desired_width(360.0),
                 );
             });
@@ -1714,7 +1759,7 @@ impl XimodApp {
                     self.temp_online.timeout_secs = v as u64;
                 }
                 ui.add_space(16.0);
-                if ui.button(t("online-clear-cache")).clicked() {
+                if ui.button(rtl::t(t("online-clear-cache"))).clicked() {
                     let n = crate::online::cache::Cache::clear_all();
                     self.notify_ok(self.i18n.t_arg("online-cache-cleared", "n", &n.to_string()));
                 }
@@ -1722,7 +1767,7 @@ impl XimodApp {
         });
         ui.add_space(4.0);
         ui.label(
-            egui::RichText::new(t("online-settings-hint"))
+            egui::RichText::new(rtl::v(ui, t("online-settings-hint")))
                 .weak()
                 .small(),
         );

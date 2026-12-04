@@ -3,6 +3,7 @@
 //! here; the application feeds the window with the dialogue map and the
 //! document's lines and applies the actions it returns.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -313,15 +314,15 @@ pub fn body(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed) -> DialogActi
                 if ui
                     .add_enabled(
                         unvoiced > 0,
-                        egui::Button::new(i18n.t("dialog-copy-unvoiced")).small(),
+                        egui::Button::new(rtl::t(i18n.t("dialog-copy-unvoiced"))).small(),
                     )
                     .clicked()
                 {
                     action = DialogAction::CopyUnvoiced;
                 }
                 if ui
-                    .small_button(i18n.t("dialog-refresh"))
-                    .on_hover_text(i18n.t("dialog-refresh-tip"))
+                    .small_button(rtl::t(i18n.t("dialog-refresh")))
+                    .on_hover_text(rtl::tip(i18n.t("dialog-refresh-tip")))
                     .clicked()
                 {
                     action = DialogAction::RefreshVoices;
@@ -343,14 +344,14 @@ pub fn body(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed) -> DialogActi
                         full.push_str(m);
                     }
                     let text = if message.is_some() {
-                        egui::RichText::new(&full)
+                        egui::RichText::new(rtl::t(&full))
                             .small()
                             .color(ui.visuals().warn_fg_color)
                     } else {
-                        egui::RichText::new(&full).small()
+                        egui::RichText::new(rtl::t(&full)).small()
                     };
-                    ui.add(egui::Label::new(text).truncate())
-                        .on_hover_text(&full);
+                    ui.add(egui::Label::new(rtl::v(ui, text)).truncate())
+                        .on_hover_text(rtl::tip(&full));
                 });
             });
         });
@@ -373,18 +374,21 @@ pub fn body(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed) -> DialogActi
                 .and_then(|q| quests.iter().find(|x| x.0 == q).map(|x| x.1.clone()))
                 .unwrap_or_else(|| i18n.t("dialog-quest-all"));
             egui::ComboBox::from_id_salt("ximod-dialog-quest")
-                .selected_text(crate::ui::edit_window::one_line(&q_label, 28))
+                .selected_text(rtl::t(crate::ui::edit_window::one_line(&q_label, 28)))
                 .width(190.0)
                 .show_field(ui, |ui| {
                     if ui
-                        .selectable_label(st.filter_quest.is_none(), i18n.t("dialog-quest-all"))
+                        .selectable_label(
+                            st.filter_quest.is_none(),
+                            rtl::t(i18n.t("dialog-quest-all")),
+                        )
                         .clicked()
                     {
                         st.filter_quest = None;
                     }
                     for (q, l) in &quests {
                         if ui
-                            .selectable_label(st.filter_quest == Some(*q), l)
+                            .selectable_label(st.filter_quest == Some(*q), rtl::t(l))
                             .clicked()
                         {
                             st.filter_quest = Some(*q);
@@ -398,11 +402,11 @@ pub fn body(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed) -> DialogActi
                 .and_then(|k| speakers.iter().find(|s| s.0 == *k).map(|s| s.1.clone()))
                 .unwrap_or_else(|| i18n.t("dialog-npc-all"));
             egui::ComboBox::from_id_salt("ximod-dialog-npc")
-                .selected_text(crate::ui::edit_window::one_line(&n_label, 24))
+                .selected_text(rtl::t(crate::ui::edit_window::one_line(&n_label, 24)))
                 .width(170.0)
                 .show_field(ui, |ui| {
                     if ui
-                        .selectable_label(st.filter_npc.is_none(), i18n.t("dialog-npc-all"))
+                        .selectable_label(st.filter_npc.is_none(), rtl::t(i18n.t("dialog-npc-all")))
                         .clicked()
                     {
                         st.filter_npc = None;
@@ -414,7 +418,7 @@ pub fn body(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed) -> DialogActi
                             &[("name", &format!("{label}{g}")), ("n", &n.to_string())],
                         );
                         if ui
-                            .selectable_label(st.filter_npc.as_deref() == Some(key), text)
+                            .selectable_label(st.filter_npc.as_deref() == Some(key), rtl::t(text))
                             .clicked()
                         {
                             st.filter_npc = Some(key.clone());
@@ -423,8 +427,8 @@ pub fn body(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed) -> DialogActi
                 });
             if let Some(k) = st.filter_npc.clone()
                 && ui
-                    .small_button(i18n.t("dialog-filter-grid"))
-                    .on_hover_text(i18n.t("dialog-filter-grid-tip"))
+                    .small_button(rtl::t(i18n.t("dialog-filter-grid")))
+                    .on_hover_text(rtl::tip(i18n.t("dialog-filter-grid-tip")))
                     .clicked()
             {
                 action = DialogAction::FilterGrid(k);
@@ -432,7 +436,7 @@ pub fn body(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed) -> DialogActi
             // Search.
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut st.search)
-                    .hint_text(i18n.t("dialog-search-hint"))
+                    .hint_text(rtl::t(i18n.t("dialog-search-hint")))
                     .desired_width(180.0),
             );
             if resp.changed() {
@@ -443,8 +447,11 @@ pub fn body(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed) -> DialogActi
                 st.search_applied.clear();
                 st.search_typed_at = None;
             }
-            ui.checkbox(&mut st.unvoiced_only, i18n.t("dialog-unvoiced-only"));
-            ui.checkbox(&mut st.follow_grid, i18n.t("dialog-follow"));
+            ui.checkbox(
+                &mut st.unvoiced_only,
+                rtl::t(i18n.t("dialog-unvoiced-only")),
+            );
+            ui.checkbox(&mut st.follow_grid, rtl::t(i18n.t("dialog-follow")));
         });
         ui.add_space(4.0);
     });
@@ -590,7 +597,7 @@ fn tree(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Dial
                     x += 16.0;
                 }
                 let bold = node.depth == 0;
-                let mut text = egui::RichText::new(&node.label);
+                let mut text = egui::RichText::new(rtl::t(&node.label));
                 if bold {
                     text = text.strong();
                 }
@@ -638,7 +645,7 @@ fn tree(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Dial
                     ui.visuals().text_color()
                 };
                 p2.galley(egui::pos2(x, ty), galley, color);
-                let _ = resp.on_hover_text(&node.label);
+                let _ = resp.on_hover_text(rtl::tip(&node.label));
                 // Clicks.
                 let r = ui.interact(
                     rect,
@@ -712,7 +719,7 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
     let map = feed.map;
     let i18n = feed.i18n;
     let Some(sel) = st.selected else {
-        ui.label(egui::RichText::new(i18n.t("dialog-pick")).weak());
+        ui.label(egui::RichText::new(rtl::v(ui, i18n.t("dialog-pick"))).weak());
         return;
     };
     let Some(info) = map.res.ctx.infos.get(&sel) else {
@@ -746,7 +753,7 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
     egui::Panel::bottom("ximod-dialog-detail-bottom").show(ui, |ui| {
         ui.add_space(4.0);
         ui.label(
-            egui::RichText::new(i18n.t("dialog-nav-hint"))
+            egui::RichText::new(rtl::v(ui, i18n.t("dialog-nav-hint")))
                 .weak()
                 .small(),
         );
@@ -756,7 +763,11 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
             if ui
                 .add_enabled(
                     prev.is_some(),
-                    egui::Button::new(format!("{} {}", icons::CARET_LEFT, i18n.t("dialog-prev"))),
+                    egui::Button::new(rtl::t(format!(
+                        "{} {}",
+                        icons::CARET_LEFT,
+                        i18n.t("dialog-prev")
+                    ))),
                 )
                 .clicked()
             {
@@ -769,7 +780,11 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
             if ui
                 .add_enabled(
                     next.is_some(),
-                    egui::Button::new(format!("{} {}", i18n.t("dialog-next"), icons::CARET_RIGHT)),
+                    egui::Button::new(rtl::t(format!(
+                        "{} {}",
+                        i18n.t("dialog-next"),
+                        icons::CARET_RIGHT
+                    ))),
                 )
                 .clicked()
             {
@@ -784,7 +799,9 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
                 if ui
                     .add_enabled(
                         line.is_some(),
-                        egui::Button::new(egui::RichText::new(i18n.t("dialog-open")).strong()),
+                        egui::Button::new(
+                            egui::RichText::new(rtl::t(i18n.t("dialog-open"))).strong(),
+                        ),
                     )
                     .clicked()
                 {
@@ -799,14 +816,17 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
-                egui::RichText::new(i18n.t_args(
-                    "dialog-info-head",
-                    &[
-                        ("formid", &format!("{sel:08X}")),
-                        ("topic", &topic_edid),
-                        ("n", &n_in_topic.0.to_string()),
-                        ("total", &n_in_topic.1.to_string()),
-                    ],
+                egui::RichText::new(rtl::v(
+                    ui,
+                    i18n.t_args(
+                        "dialog-info-head",
+                        &[
+                            ("formid", &format!("{sel:08X}")),
+                            ("topic", &topic_edid),
+                            ("n", &n_in_topic.0.to_string()),
+                            ("total", &n_in_topic.1.to_string()),
+                        ],
+                    ),
                 ))
                 .weak()
                 .small(),
@@ -814,16 +834,19 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
             // Speaker.
             let speakers = map.speakers.get(&sel).cloned().unwrap_or_default();
             let sp_text = speaker_line(i18n, &speakers, map);
-            ui.label(egui::RichText::new(sp_text).strong().size(15.0));
+            ui.label(egui::RichText::new(rtl::v(ui, sp_text)).strong().size(15.0));
             let target = speakers
                 .first()
                 .filter(|s| s.origin == crate::dialogue::SpeakerOrigin::Scene)
                 .map(|_| i18n.t("dialog-target-scene"))
                 .unwrap_or_else(|| i18n.t("dialog-target-player"));
             ui.label(
-                egui::RichText::new(i18n.t_args(
-                    "dialog-quest-line",
-                    &[("quest", &quest), ("topic", &topic), ("target", &target)],
+                egui::RichText::new(rtl::v(
+                    ui,
+                    i18n.t_args(
+                        "dialog-quest-line",
+                        &[("quest", &quest), ("topic", &topic), ("target", &target)],
+                    ),
                 ))
                 .weak(),
             );
@@ -836,7 +859,7 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
                 && let Some(e) = feed.entries.get(l)
             {
                 ui.label(
-                    egui::RichText::new(i18n.t("dialog-player"))
+                    egui::RichText::new(rtl::v(ui, i18n.t("dialog-player")))
                         .strong()
                         .small(),
                 );
@@ -847,7 +870,11 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
                     } else {
                         format!("{}  {}  {}", e.source, icons::ARROW_RIGHT, e.trans)
                     };
-                    let r = ui.add(egui::Label::new(text).wrap().sense(egui::Sense::click()));
+                    let r = ui.add(
+                        egui::Label::new(rtl::v(ui, text))
+                            .wrap()
+                            .sense(egui::Sense::click()),
+                    );
                     if r.double_clicked() {
                         *action = DialogAction::OpenLine(l);
                     } else if r.clicked() {
@@ -857,16 +884,15 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
             }
             // Responses.
             ui.label(
-                egui::RichText::new(i18n.t("dialog-responses"))
+                egui::RichText::new(rtl::t(i18n.t("dialog-responses")))
                     .strong()
                     .small(),
             );
             if let Some(sh) = info.shared {
                 ui.label(
-                    egui::RichText::new(i18n.t_arg(
-                        "dialog-shared",
-                        "formid",
-                        &format!("{sh:08X}"),
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        i18n.t_arg("dialog-shared", "formid", &format!("{sh:08X}")),
                     ))
                     .weak()
                     .small(),
@@ -888,38 +914,46 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
                                 &[("n", &r.number.to_string()), ("emotion", &emotion)],
                             )
                         };
-                        ui.label(egui::RichText::new(head).strong());
+                        ui.label(egui::RichText::new(rtl::v(ui, head)).strong());
                         if let Some(v) = feed.voices.as_ref().and_then(|v| v.get(pos)) {
                             let col = if v.ok {
                                 crate::ui::theme::Palette::of(ui.visuals()).success
                             } else {
                                 ui.visuals().error_fg_color
                             };
-                            let r = ui.label(egui::RichText::new(&v.text).small().color(col));
+                            let r = ui
+                                .label(egui::RichText::new(rtl::v(ui, &v.text)).small().color(col));
                             if !v.tip.is_empty() {
-                                r.on_hover_text(&v.tip);
+                                r.on_hover_text(rtl::tip(&v.tip));
                             }
                         }
                     });
                     match line.and_then(|l| feed.entries.get(l).map(|e| (l, e))) {
                         Some((l, e)) => {
                             let r1 = ui.add(
-                                egui::Label::new(&e.source)
+                                egui::Label::new(rtl::v(ui, &e.source))
                                     .wrap()
                                     .sense(egui::Sense::click()),
                             );
                             let tr = if e.trans.is_empty() {
-                                egui::RichText::new(format!(
+                                egui::RichText::new(rtl::t(format!(
                                     "{} ({})",
                                     icons::ARROW_RIGHT,
                                     i18n.t("dialog-untranslated")
-                                ))
+                                )))
                                 .color(ui.visuals().warn_fg_color)
                             } else {
-                                egui::RichText::new(format!("{} {}", icons::ARROW_RIGHT, e.trans))
+                                egui::RichText::new(rtl::t(format!(
+                                    "{} {}",
+                                    icons::ARROW_RIGHT,
+                                    e.trans
+                                )))
                             };
-                            let r2 =
-                                ui.add(egui::Label::new(tr).wrap().sense(egui::Sense::click()));
+                            let r2 = ui.add(
+                                egui::Label::new(rtl::v(ui, tr))
+                                    .wrap()
+                                    .sense(egui::Sense::click()),
+                            );
                             if r1.double_clicked() || r2.double_clicked() {
                                 *action = DialogAction::OpenLine(l);
                             } else if r1.clicked() || r2.clicked() {
@@ -927,12 +961,12 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
                             }
                         }
                         None => {
-                            ui.label(egui::RichText::new(&r.text).weak());
+                            ui.label(egui::RichText::new(rtl::v(ui, &r.text)).weak());
                         }
                     }
                     if !r.note.is_empty() {
                         ui.label(
-                            egui::RichText::new(i18n.colon("NAM2", &r.note))
+                            egui::RichText::new(rtl::v(ui, i18n.colon("NAM2", &r.note)))
                                 .weak()
                                 .small(),
                         );
@@ -942,23 +976,28 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
             // Conditions.
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(i18n.t("dialog-conditions"))
+                egui::RichText::new(rtl::v(ui, i18n.t("dialog-conditions")))
                     .strong()
                     .small(),
             );
             if feed.conditions.is_empty() {
-                ui.label(egui::RichText::new(i18n.t("dialog-no-conditions")).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, i18n.t("dialog-no-conditions"))).weak());
             } else {
                 for (text, raw) in &feed.conditions {
-                    ui.add(egui::Label::new(text).wrap()).on_hover_text(raw);
+                    ui.add(egui::Label::new(rtl::v(ui, text)).wrap())
+                        .on_hover_text(rtl::tip(raw));
                 }
             }
             // Voice.
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(i18n.t("dialog-voice")).strong().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, i18n.t("dialog-voice")))
+                        .strong()
+                        .small(),
+                );
                 if let Some(n) = &feed.voices_note {
-                    ui.label(egui::RichText::new(n).weak().small());
+                    ui.label(egui::RichText::new(rtl::v(ui, n)).weak().small());
                 }
             });
             match &feed.voices {
@@ -970,12 +1009,15 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
                             ui.visuals().error_fg_color
                         };
                         ui.horizontal(|ui| {
-                            let r = ui.label(egui::RichText::new(&line.text).color(col));
+                            let r =
+                                ui.label(egui::RichText::new(rtl::v(ui, &line.text)).color(col));
                             if !line.tip.is_empty() {
-                                r.on_hover_text(&line.tip);
+                                r.on_hover_text(rtl::tip(&line.tip));
                             }
                             if let Some(folder) = &line.folder
-                                && ui.small_button(i18n.t("dialog-open-folder")).clicked()
+                                && ui
+                                    .small_button(rtl::t(i18n.t("dialog-open-folder")))
+                                    .clicked()
                             {
                                 *action = DialogAction::OpenFolder(folder.clone());
                             }
@@ -984,7 +1026,7 @@ fn detail(ui: &mut egui::Ui, st: &mut DialogWindow, feed: &Feed, action: &mut Di
                 }
                 _ => {
                     ui.label(
-                        egui::RichText::new(i18n.t("voice-not-mapped"))
+                        egui::RichText::new(rtl::v(ui, i18n.t("voice-not-mapped")))
                             .weak()
                             .small(),
                     );

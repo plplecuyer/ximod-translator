@@ -23,7 +23,8 @@ pub const DEPTH_RANGE: std::ops::RangeInclusive<usize> = 10..=1000;
 pub const CAP_BYTES: usize = 64 * 1024 * 1024;
 
 /// What an operation may change on a line: the translation, the status
-/// flags, the provenance (B-09, R-B09-03) and the review (A-17).
+/// flags, the provenance (B-09, R-B09-03), the review (A-17) and, since
+/// format 5, Perso, the variants and the tags.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EntryState {
     pub trans: String,
@@ -31,6 +32,8 @@ pub struct EntryState {
     pub status_eet: i16,
     pub prov: String,
     pub review: String,
+    /// Perso, variants and tags (format 5, B-24, B-26, B-27).
+    pub data: crate::tm::LineData,
 }
 
 impl EntryState {
@@ -41,6 +44,7 @@ impl EntryState {
             status_eet: e.status_eet,
             prov: e.prov.clone(),
             review: e.review.clone(),
+            data: crate::tm::LineData::of(e),
         }
     }
 
@@ -50,6 +54,7 @@ impl EntryState {
         e.status_eet = self.status_eet;
         e.prov = self.prov.clone();
         e.review = self.review.clone();
+        self.data.put(e);
     }
 
     /// Approximate memory footprint, for the stack's byte bound.
@@ -57,6 +62,7 @@ impl EntryState {
         32 + self.trans.len()
             + self.prov.len()
             + self.review.len()
+            + self.data.bytes()
             + self.status_sst.iter().map(|s| s.len() + 24).sum::<usize>()
     }
 }
@@ -116,6 +122,24 @@ pub enum OpKind {
     Assist,
     /// Transformer ▸ (A-13): `label_arg` names the command.
     Transform,
+    /// The Perso of lines (B-26): typed, copied from the translation or
+    /// cleared.
+    Perso,
+    /// « Utiliser la colonne Perso » / « Annuler la colonne Perso » (B-26).
+    PersoUse,
+    PersoCancel,
+    /// A variant of lines (B-27): typed, copied, cleared, marked up to
+    /// date or loaded; `label_arg` names it.
+    Variant,
+    /// The variants of the document declared, renamed or removed (B-27).
+    Variants,
+    /// Tags posed on or taken off lines (B-24); `label_arg` names them.
+    Tags,
+    /// The tags of the document declared, renamed, recoloured or removed
+    /// (B-24).
+    TagDecls,
+    /// The question of « En attente de réponse » written (B-24).
+    Note,
 }
 
 impl OpKind {
@@ -144,11 +168,19 @@ impl OpKind {
             OpKind::RulesApply => "op-rules-apply",
             OpKind::Assist => "op-assist",
             OpKind::Transform => "op-transform",
+            OpKind::Perso => "op-perso",
+            OpKind::PersoUse => "op-perso-use",
+            OpKind::PersoCancel => "op-perso-cancel",
+            OpKind::Variant => "op-variant",
+            OpKind::Variants => "op-variants",
+            OpKind::Tags => "op-tags",
+            OpKind::TagDecls => "op-tag-decls",
+            OpKind::Note => "op-note",
         }
     }
 
     /// Every kind, for [`OpKind::from_code`].
-    pub const ALL: [OpKind; 22] = [
+    pub const ALL: [OpKind; 30] = [
         OpKind::Edit,
         OpKind::Status,
         OpKind::ApplyBase,
@@ -171,6 +203,14 @@ impl OpKind {
         OpKind::RulesApply,
         OpKind::Assist,
         OpKind::Transform,
+        OpKind::Perso,
+        OpKind::PersoUse,
+        OpKind::PersoCancel,
+        OpKind::Variant,
+        OpKind::Variants,
+        OpKind::Tags,
+        OpKind::TagDecls,
+        OpKind::Note,
     ];
 
     /// The code of the operation in the history (A-18): stable from one
@@ -208,8 +248,43 @@ impl OpKind {
             | OpKind::RuleOff
             | OpKind::Generalize
             | OpKind::RulesApply
-            | OpKind::Assist => None,
+            | OpKind::Assist
+            // Perso never touches the translation (D-127).
+            | OpKind::Perso
+            | OpKind::PersoUse
+            | OpKind::PersoCancel
+            | OpKind::Variant
+            | OpKind::Variants
+            | OpKind::Tags
+            | OpKind::TagDecls
+            | OpKind::Note => None,
         }
+    }
+}
+
+/// What a document declares beside its lines (B-27, B-24): its variants,
+/// the name of its common translation and its tags. An operation that
+/// changes them keeps both states, so Ctrl+Z gives them back too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Decls {
+    pub variants: Vec<crate::tm::VariantDecl>,
+    pub common: String,
+    pub tags: Vec<crate::tm::TagDecl>,
+}
+
+impl Decls {
+    pub fn of(meta: &crate::tm::TmMeta) -> Decls {
+        Decls {
+            variants: meta.variants.clone(),
+            common: meta.common.clone(),
+            tags: meta.tags.clone(),
+        }
+    }
+
+    pub fn put(&self, meta: &mut crate::tm::TmMeta) {
+        meta.variants = self.variants.clone();
+        meta.common = self.common.clone();
+        meta.tags = self.tags.clone();
     }
 }
 
@@ -219,6 +294,28 @@ pub struct Op {
     /// Argument of the operation's name (the base's name for `ApplyBase`).
     pub label_arg: Option<String>,
     pub changes: Vec<Change>,
+    /// The declarations before and after (B-24, B-27), when it changed them.
+    pub decls: Option<Box<(Decls, Decls)>>,
+}
+
+impl Op {
+    /// An operation on lines only.
+    pub fn new(kind: OpKind, label_arg: Option<String>, changes: Vec<Change>) -> Op {
+        Op {
+            kind,
+            label_arg,
+            changes,
+            decls: None,
+        }
+    }
+
+    /// The same, changing the declarations from `before` to `after` too.
+    pub fn with_decls(mut self, before: Decls, after: Decls) -> Op {
+        if before != after {
+            self.decls = Some(Box::new((before, after)));
+        }
+        self
+    }
 }
 
 impl Op {
@@ -245,6 +342,9 @@ pub struct UndoResult {
     pub label_arg: Option<String>,
     /// Lines touched, sorted.
     pub touched: Vec<usize>,
+    /// The declarations to lay on the document (B-24, B-27), when the
+    /// operation changed them.
+    pub decls: Option<Decls>,
 }
 
 impl UndoResult {
@@ -349,7 +449,7 @@ impl UndoStack {
     /// Record an operation: clears the redo stack and evicts the oldest
     /// operations beyond the bounds. An operation with no change is ignored.
     pub fn push(&mut self, op: Op) {
-        if op.changes.is_empty() {
+        if op.changes.is_empty() && op.decls.is_none() {
             return;
         }
         self.redo.clear();
@@ -375,11 +475,7 @@ impl UndoStack {
         let Some(op) = self.undo.back_mut() else {
             return;
         };
-        let extra = Op {
-            kind: op.kind,
-            label_arg: op.label_arg.clone(),
-            changes,
-        };
+        let extra = Op::new(op.kind, op.label_arg.clone(), changes);
         self.bytes += extra.bytes();
         self.log.push(LogEvent::of(&extra, false));
         op.changes.extend(extra.changes);
@@ -409,6 +505,7 @@ impl UndoStack {
             kind: op.kind,
             label_arg: op.label_arg.clone(),
             touched: op.touched(),
+            decls: op.decls.as_ref().map(|d| d.0.clone()),
         };
         self.log.push(LogEvent::of(&op, true));
         self.redo.push(op);
@@ -427,6 +524,7 @@ impl UndoStack {
             kind: op.kind,
             label_arg: op.label_arg.clone(),
             touched: op.touched(),
+            decls: op.decls.as_ref().map(|d| d.1.clone()),
         };
         self.bytes += op.bytes();
         self.log.push(LogEvent::of(&op, false));
@@ -498,6 +596,8 @@ pub fn record<R>(
             if e.trans != before[i].trans || e.prov != before[i].prov {
                 crate::provenance::settle(e, &before[i].trans, &before[i].prov, default);
             }
+            // The variants left behind by a new translation (B-27, D-130).
+            crate::variants::settle(e, &before[i].trans, &before[i].data);
             let after = EntryState::capture(e);
             (after != before[i]).then(|| Change {
                 idx: i,
@@ -506,11 +606,7 @@ pub fn record<R>(
             })
         })
         .collect();
-    stack.push(Op {
-        kind,
-        label_arg,
-        changes,
-    });
+    stack.push(Op::new(kind, label_arg, changes));
     r
 }
 
@@ -525,6 +621,7 @@ pub fn op_from_before(kind: OpKind, before: &[(usize, EntryState)], entries: &mu
         .filter_map(|(idx, b)| {
             let e = entries.get_mut(*idx)?;
             crate::provenance::settle(e, &b.trans, &b.prov, default);
+            crate::variants::settle(e, &b.trans, &b.data);
             let after = EntryState::capture(e);
             (after != *b).then(|| Change {
                 idx: *idx,
@@ -533,11 +630,7 @@ pub fn op_from_before(kind: OpKind, before: &[(usize, EntryState)], entries: &mu
             })
         })
         .collect();
-    Op {
-        kind,
-        label_arg: None,
-        changes,
-    }
+    Op::new(kind, None, changes)
 }
 
 #[cfg(test)]

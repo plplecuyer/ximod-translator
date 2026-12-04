@@ -4,6 +4,7 @@
 //! jour…*). The request runs on its own thread; a newer version shows a
 //! discreet banner under the menu bar with the download links.
 
+use crate::ui::rtl;
 use std::sync::mpsc;
 
 use eframe::egui;
@@ -128,19 +129,22 @@ impl XimodApp {
             ui.horizontal_wrapped(|ui| {
                 let pal = crate::ui::theme::Palette::of(ui.visuals());
                 ui.label(
-                    egui::RichText::new(self.i18n.t_args(
-                        "release-banner",
-                        &[
-                            ("version", &r.version.to_string()),
-                            ("current", &Version::current().to_string()),
-                        ],
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        self.i18n.t_args(
+                            "release-banner",
+                            &[
+                                ("version", &r.version.to_string()),
+                                ("current", &Version::current().to_string()),
+                            ],
+                        ),
                     ))
                     .color(pal.success),
                 );
                 self.release_links(ui, &r);
                 if ui
                     .small_button(crate::icons::X)
-                    .on_hover_text(self.i18n.t("release-dismiss"))
+                    .on_hover_text(rtl::tip(self.i18n.t("release-dismiss")))
                     .clicked()
                 {
                     hide = true;
@@ -158,7 +162,7 @@ impl XimodApp {
             return;
         };
         let mut close = false;
-        egui::Window::new(self.i18n.t("release-title"))
+        egui::Window::new(rtl::t(self.i18n.t("release-title")))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -170,26 +174,35 @@ impl XimodApp {
                     None => {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(self.i18n.t("release-checking"));
+                            ui.label(rtl::v(ui, self.i18n.t("release-checking")));
                         });
                     }
                     Some(Outcome::Newer(r)) => {
-                        ui.label(self.i18n.t_args(
-                            "release-banner",
-                            &[("version", &r.version.to_string()), ("current", &current)],
+                        ui.label(rtl::v(
+                            ui,
+                            self.i18n.t_args(
+                                "release-banner",
+                                &[("version", &r.version.to_string()), ("current", &current)],
+                            ),
                         ));
                         ui.horizontal(|ui| self.release_links(ui, r));
                     }
                     Some(Outcome::UpToDate(v)) => {
-                        ui.label(self.i18n.t_args(
-                            "release-uptodate",
-                            &[("current", &current), ("version", &v.to_string())],
+                        ui.label(rtl::v(
+                            ui,
+                            self.i18n.t_args(
+                                "release-uptodate",
+                                &[("current", &current), ("version", &v.to_string())],
+                            ),
                         ));
                     }
                     Some(Outcome::Failed(e)) => {
                         ui.add(
-                            egui::Label::new(self.i18n.t_arg("release-failed", "error", e))
-                                .wrap_mode(egui::TextWrapMode::Wrap),
+                            egui::Label::new(rtl::v(
+                                ui,
+                                self.i18n.t_arg("release-failed", "error", e),
+                            ))
+                            .wrap_mode(egui::TextWrapMode::Wrap),
                         );
                     }
                 }
@@ -197,7 +210,7 @@ impl XimodApp {
                 let enter = state.is_some()
                     && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                 let esc = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-                if ui.button(self.i18n.t("btn-close")).clicked() || enter || esc {
+                if ui.button(rtl::t(self.i18n.t("btn-close"))).clicked() || enter || esc {
                     close = true;
                 }
             });

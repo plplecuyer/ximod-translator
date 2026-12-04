@@ -3,6 +3,7 @@
 //! there) — a Pays tab and a Langues tab that answer each other, filters,
 //! keyboard navigation, flags, fonts. It never changes anything.
 
+use crate::ui::rtl;
 use eframe::egui::{self, RichText};
 
 use super::{XimodApp, read_geometry as read_geometry_of};
@@ -99,7 +100,7 @@ fn virtual_list(
                 ui.scroll_to_rect(rect, align);
             }
             for idx in range {
-                let resp = ui.selectable_label(idx == cursor, label(idx));
+                let resp = ui.selectable_label(idx == cursor, rtl::t(label(idx)));
                 if measured.is_none() {
                     measured = Some(resp.rect.height());
                 }
@@ -267,9 +268,13 @@ impl XimodApp {
             }
             egui::Panel::bottom("props_bottom").show(vui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(self.i18n.t("prop-keys-hint")).weak().small());
+                    ui.label(
+                        RichText::new(rtl::v(ui, self.i18n.t("prop-keys-hint")))
+                            .weak()
+                            .small(),
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(self.i18n.t("btn-close")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("btn-close"))).clicked() {
                             close = true;
                         }
                     });
@@ -282,7 +287,7 @@ impl XimodApp {
                         (PropTab::Languages, "prop-tab-languages"),
                     ] {
                         if ui
-                            .selectable_label(self.props_win.tab == tab, self.i18n.t(key))
+                            .selectable_label(self.props_win.tab == tab, rtl::t(self.i18n.t(key)))
                             .clicked()
                             && self.props_win.tab != tab
                         {
@@ -339,10 +344,10 @@ impl XimodApp {
             &mut w.lang_filter
         };
         ui.horizontal(|ui| {
-            ui.label(&l_filter);
+            ui.label(rtl::v(ui, &l_filter));
             let resp = ui.add(
                 egui::TextEdit::singleline(text)
-                    .hint_text(hint)
+                    .hint_text(rtl::t(hint))
                     .desired_width(if countries { 420.0 } else { 200.0 }),
             );
             if w.focus_filter {
@@ -351,13 +356,13 @@ impl XimodApp {
             }
             if ui
                 .small_button(crate::icons::X)
-                .on_hover_text(&l_clear)
+                .on_hover_text(rtl::tip(&l_clear))
                 .clicked()
             {
                 text.clear();
                 resp.request_focus();
             }
-            ui.label(RichText::new(count).weak().small());
+            ui.label(RichText::new(rtl::v(ui, count)).weak().small());
         });
         ui.add_space(4.0);
     }
@@ -433,7 +438,7 @@ impl XimodApp {
             let sel = w.country_sel.clone();
             let ui = &mut cols[1];
             let Some(c) = sel.as_deref().and_then(|a3| self.countries.by_a3(a3)) else {
-                ui.label(RichText::new(self.i18n.t("prop-select-country")).weak());
+                ui.label(RichText::new(rtl::v(ui, self.i18n.t("prop-select-country"))).weak());
                 return;
             };
             egui::ScrollArea::both()
@@ -448,7 +453,7 @@ impl XimodApp {
                     );
                     ui.add_space(4.0);
                     let shown = props::country_name(&self.country_names, c, &loc);
-                    ui.label(RichText::new(shown).strong().size(15.0));
+                    ui.label(RichText::new(rtl::v(ui, shown)).strong().size(15.0));
                     // The common name when it differs, the English name, the
                     // two ISO codes (B.6).
                     let codes = if c.a2.is_empty() {
@@ -464,9 +469,11 @@ impl XimodApp {
                         Some(n) => format!("{n} · {} — {codes}", c.name_en),
                         None => format!("{} — {codes}", c.name_en),
                     };
-                    ui.label(RichText::new(sub).weak());
+                    ui.label(RichText::new(rtl::v(ui, sub)).weak());
                     ui.add_space(8.0);
-                    ui.label(RichText::new(self.i18n.t("prop-official-langs")).strong());
+                    ui.label(
+                        RichText::new(rtl::v(ui, self.i18n.t("prop-official-langs"))).strong(),
+                    );
                     let (yes, no) = (self.i18n.t("glossary-yes"), self.i18n.t("glossary-no"));
                     let l_none = self.i18n.t("prop-no-font");
                     egui::Grid::new("ximod-props-official")
@@ -480,7 +487,7 @@ impl XimodApp {
                                 "prop-font",
                                 "prop-col-interface",
                             ] {
-                                ui.label(RichText::new(self.i18n.t(k)).strong());
+                                ui.label(RichText::new(rtl::v(ui, self.i18n.t(k))).strong());
                             }
                             ui.end_row();
                             for cl in &c.languages {
@@ -488,32 +495,32 @@ impl XimodApp {
                                     Some(i1) => format!("{} / {i1}", cl.iso3),
                                     None => cl.iso3.clone(),
                                 };
-                                ui.label(RichText::new(code).monospace());
+                                ui.label(RichText::new(rtl::v(ui, code)).monospace());
                                 if ui.link(self.i18n.display_name(&cl.iso3)).clicked() {
                                     goto_lang = Some(cl.iso3.clone());
                                 }
-                                ui.label(&cl.country_endonym);
+                                ui.label(rtl::v(ui, &cl.country_endonym));
                                 ui.label(
-                                    RichText::new(
+                                    RichText::new(rtl::v(
+                                        ui,
                                         self.i18n
                                             .font_for(&cl.iso3)
                                             .map(font_family)
                                             .unwrap_or_else(|| l_none.clone()),
-                                    )
+                                    ))
                                     .small(),
                                 );
                                 let has = self.i18n.available_locales().contains(&cl.iso3);
-                                ui.label(if has { &yes } else { &no });
+                                ui.label(rtl::v(ui, if has { &yes } else { &no }));
                                 ui.end_row();
                             }
                         });
                     ui.add_space(8.0);
                     let spoken = props::spoken_languages(&self.country_languages, c);
                     ui.label(
-                        RichText::new(format!(
-                            "{} ({})",
-                            self.i18n.t("prop-spoken-langs"),
-                            spoken.len()
+                        RichText::new(rtl::v(
+                            ui,
+                            format!("{} ({})", self.i18n.t("prop-spoken-langs"), spoken.len()),
                         ))
                         .strong(),
                     );
@@ -620,7 +627,7 @@ impl XimodApp {
                 .as_deref()
                 .and_then(|iso3| langs.languages.iter().find(|e| e.iso3 == iso3))
             else {
-                ui.label(RichText::new(self.i18n.t("prop-select-lang")).weak());
+                ui.label(RichText::new(rtl::v(ui, self.i18n.t("prop-select-lang"))).weak());
                 return;
             };
             let ckey = (
@@ -650,49 +657,55 @@ impl XimodApp {
                 .id_salt("ximod-props-lang")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.label(RichText::new(&e.name).strong().size(15.0));
+                    ui.label(RichText::new(rtl::v(ui, &e.name)).strong().size(15.0));
                     egui::Grid::new("ximod-props-lang-grid")
                         .num_columns(2)
                         .show(ui, |ui| {
-                            ui.label(i18n.t("prop-lang-endonym"));
-                            ui.label(&e.name);
+                            ui.label(rtl::v(ui, i18n.t("prop-lang-endonym")));
+                            ui.label(rtl::v(ui, &e.name));
                             ui.end_row();
-                            ui.label(i18n.t("prop-codes"));
+                            ui.label(rtl::v(ui, i18n.t("prop-codes")));
                             let code = if e.iso1.is_empty() {
                                 e.iso3.clone()
                             } else {
                                 format!("{} / {}", e.iso3, e.iso1)
                             };
-                            ui.label(RichText::new(code).monospace());
+                            ui.label(RichText::new(rtl::v(ui, code)).monospace());
                             ui.end_row();
-                            ui.label(i18n.t("prop-font-label"));
+                            ui.label(rtl::v(ui, i18n.t("prop-font-label")));
                             let font = if e.font.is_empty() {
                                 i18n.t("prop-no-font")
                             } else {
                                 font_family(&e.font)
                             };
-                            let r = ui.label(font);
+                            let r = ui.label(rtl::v(ui, font));
                             if !e.font.is_empty() {
-                                r.on_hover_text(&e.font);
+                                r.on_hover_text(rtl::tip(&e.font));
                             }
                             ui.end_row();
-                            ui.label(i18n.t("prop-interface"));
+                            ui.label(rtl::v(ui, i18n.t("prop-interface")));
                             let has = i18n.available_locales().contains(&e.iso3);
-                            ui.label(if has {
-                                i18n.t_arg(
-                                    "prop-interface-yes",
-                                    "path",
-                                    &format!("assets/locales/{}", e.iso3),
-                                )
-                            } else {
-                                i18n.t("glossary-no")
-                            });
+                            ui.label(rtl::v(
+                                ui,
+                                if has {
+                                    i18n.t_arg(
+                                        "prop-interface-yes",
+                                        "path",
+                                        &format!("assets/locales/{}", e.iso3),
+                                    )
+                                } else {
+                                    i18n.t("glossary-no")
+                                },
+                            ));
                             ui.end_row();
                         });
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new(format!("{} ({})", i18n.t("prop-spoken-in"), spoken.len()))
-                            .strong(),
+                        RichText::new(rtl::v(
+                            ui,
+                            format!("{} ({})", i18n.t("prop-spoken-in"), spoken.len()),
+                        ))
+                        .strong(),
                     );
                     let (yes, no) = (i18n.t("glossary-yes"), i18n.t("glossary-no"));
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
@@ -707,7 +720,7 @@ impl XimodApp {
                                 "prop-local-name",
                                 "prop-col-official",
                             ] {
-                                ui.label(RichText::new(i18n.t(k)).strong());
+                                ui.label(RichText::new(rtl::v(ui, i18n.t(k))).strong());
                             }
                             ui.end_row();
                             for s in spoken {
@@ -720,8 +733,8 @@ impl XimodApp {
                                 if ui.link(&s.name).clicked() {
                                     goto_country = Some(s.a3.clone());
                                 }
-                                ui.label(&s.local);
-                                ui.label(if s.official { &yes } else { &no });
+                                ui.label(rtl::v(ui, &s.local));
+                                ui.label(rtl::v(ui, if s.official { &yes } else { &no }));
                                 ui.end_row();
                             }
                         });

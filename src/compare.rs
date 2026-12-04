@@ -345,6 +345,8 @@ pub fn merge(r: &Report, prefer: Prefer, file: &str) -> (Vec<BaseRow>, usize) {
                 base.clone()
             },
             review: String::new(),
+            // A merge is a shared dictionary: never Perso nor tags (B-26).
+            data: crate::tm::LineData::default(),
         });
     }
     (out, amb)

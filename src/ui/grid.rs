@@ -6,6 +6,7 @@
 //! width. Virtualization is preserved via `heterogeneous_rows`, which renders
 //! only the visible rows even though each row has its own (wrapped) height.
 
+use crate::ui::rtl;
 use eframe::egui::{self, Color32};
 use egui_extras::{Column, TableBuilder};
 
@@ -46,6 +47,12 @@ pub struct OptColumns {
     /// The four status buttons right of St (A-04).
     pub status_buttons: bool,
     pub review: bool,
+    /// The Perso column (B-26).
+    pub perso: bool,
+    /// The columns of the variants (B-27).
+    pub variants: usize,
+    /// The Étiquettes column (B-24).
+    pub tags: bool,
     pub provenance: bool,
     pub comment: bool,
     /// The Fichier column of the « Tous les mods » tab (B-25).
@@ -62,6 +69,11 @@ struct Widths {
     src: f32,
     tgt: f32,
     review: f32,
+    perso: f32,
+    /// Each variant column.
+    var: f32,
+    /// The Étiquettes column (B-24).
+    tags: f32,
     prov: f32,
     com: f32,
 }
@@ -70,8 +82,13 @@ struct Widths {
 /// optional Provenance and Commentaire columns, B-09 and C-03) from the
 /// available width, so they grow/shrink with the window.
 fn flex_widths(avail: f32, gap: f32, opt: OptColumns) -> Widths {
-    let cols =
-        6.0 + opt.review as u8 as f32 + opt.provenance as u8 as f32 + opt.comment as u8 as f32;
+    let cols = 6.0
+        + opt.review as u8 as f32
+        + opt.perso as u8 as f32
+        + opt.variants as f32
+        + opt.tags as u8 as f32
+        + opt.provenance as u8 as f32
+        + opt.comment as u8 as f32;
     let buttons = if opt.status_buttons { BTN_W + gap } else { 0.0 };
     let file = if opt.file { FILE_W + gap } else { 0.0 };
     let fixed = ST_W + buttons + file + GRUP_W + CHAMP_W + gap * cols + 16.0;
@@ -87,17 +104,28 @@ fn flex_widths(avail: f32, gap: f32, opt: OptColumns) -> Widths {
     } else {
         0.0
     };
-    let rest = (flex - edid - com - prov).max(180.0);
-    // The review shares the text width with the source and the translation.
-    let parts = if opt.review { 3.0 } else { 2.0 };
+    let tags = if opt.tags {
+        (flex * 0.14).clamp(110.0, 220.0)
+    } else {
+        0.0
+    };
+    let rest = (flex - edid - com - prov - tags).max(180.0);
+    // The review and Perso share the text width with the source and the
+    // translation.
+    let parts = 2.0 + opt.review as u8 as f32 + opt.perso as u8 as f32 + opt.variants as f32;
     let src = (rest / parts).floor();
     let review = if opt.review { src } else { 0.0 };
-    let tgt = (rest - src - review).floor();
+    let perso = if opt.perso { src } else { 0.0 };
+    let var = if opt.variants > 0 { src } else { 0.0 };
+    let tgt = (rest - src - review - perso - var * opt.variants as f32).floor();
     Widths {
         edid,
         src,
         tgt,
         review,
+        perso,
+        var,
+        tags,
         prov,
         com,
     }
@@ -110,6 +138,59 @@ pub const H_PROV: usize = 7;
 pub const H_COMMENT: usize = 8;
 /// The Fichier title (B-25).
 pub const H_FILE: usize = 9;
+/// The Perso title (B-26).
+pub const H_PERSO: usize = 10;
+/// The Étiquettes title (B-24).
+pub const H_TAGS: usize = 11;
+
+/// What the Étiquettes column shows (B-24): the colour of each tag and the
+/// shown name of a reserved one.
+pub struct TagsView {
+    pub colors: std::collections::HashMap<String, Color32>,
+    /// « En attente de réponse », in the language of the interface.
+    pub pending: String,
+}
+
+impl TagsView {
+    pub fn label<'a>(&'a self, name: &'a str) -> &'a str {
+        if name == crate::line_tags::PENDING {
+            &self.pending
+        } else {
+            name
+        }
+    }
+
+    pub fn color(&self, name: &str) -> Color32 {
+        self.colors
+            .get(name)
+            .copied()
+            .unwrap_or(Color32::from_rgb(0xcf, 0xe3, 0xf7))
+    }
+}
+
+/// A tag as a pill of its colour (the grid, the edit window); the click
+/// on it.
+pub fn tag_pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::from_gray(30));
+    let size = galley.size() + egui::vec2(12.0, 4.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    ui.painter().rect(
+        rect,
+        egui::CornerRadius::same(7),
+        color,
+        egui::Stroke::new(1.0, Color32::from_black_alpha(60)),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().galley(
+        rect.min + egui::vec2(6.0, 2.0),
+        galley,
+        Color32::from_gray(30),
+    );
+    resp
+}
 
 /// The four buttons of the status column (A-04), in their order: Validé,
 /// En attente, Personnalisé, Ignoré.
@@ -253,6 +334,23 @@ impl<'a, 'f> Measurer<'a, 'f> {
         rows
     }
 
+    /// The height of the pills of `labels` flowing at `width` (the
+    /// Étiquettes column, B-24): a pill is its text in the small font
+    /// (about 0.85 of the body), 12 points of margin and 4 of spacing.
+    fn pills_height(&mut self, labels: &[&str], width: f32) -> f32 {
+        let mut rows = 1usize;
+        let mut x = 0.0f32;
+        for l in labels {
+            let w: f32 = l.chars().map(|c| self.advance(c)).sum::<f32>() * 0.85 + 16.0;
+            if x > 0.0 && x + w > width {
+                rows += 1;
+                x = 0.0;
+            }
+            x += w;
+        }
+        rows as f32 * (self.font.size * 0.85 + 10.0)
+    }
+
     /// The height of a text wrapped at `width` (what a galley would give).
     fn height(&mut self, text: &str, width: f32) -> f32 {
         if text.is_empty() {
@@ -289,6 +387,9 @@ impl HeightCache {
         doc: (u64, u64),
         w: &Widths,
         review: bool,
+        perso: bool,
+        variants: &[String],
+        tags: Option<&str>,
         font: &egui::FontId,
         pad: f32,
     ) -> Vec<f32> {
@@ -301,6 +402,12 @@ impl HeightCache {
             w.tgt.to_bits().hash(&mut h);
             w.review.to_bits().hash(&mut h);
             review.hash(&mut h);
+            w.perso.to_bits().hash(&mut h);
+            perso.hash(&mut h);
+            w.var.to_bits().hash(&mut h);
+            variants.hash(&mut h);
+            w.tags.to_bits().hash(&mut h);
+            tags.hash(&mut h);
             font.hash(&mut h);
             h.finish()
         };
@@ -309,6 +416,9 @@ impl HeightCache {
             e.source.hash(&mut h);
             e.trans.hash(&mut h);
             e.review.hash(&mut h);
+            e.perso.hash(&mut h);
+            e.variants.hash(&mut h);
+            e.tags.hash(&mut h);
             h.finish()
         };
         let full = self.key != Some(key) || self.heights.len() != visible.len();
@@ -332,7 +442,37 @@ impl HeightCache {
                 } else {
                     0.0
                 };
-                hs.max(ht).max(hr).max(font.size) + pad
+                // The P badge of a Perso used takes 20 points on the right.
+                let hp = if perso {
+                    m.height(&e.perso, w.perso - 28.0) + 4.0
+                } else {
+                    0.0
+                };
+                // The ⚠ of a variant to review takes 20 points too.
+                let hv = variants
+                    .iter()
+                    .filter_map(|n| e.variants.get(n))
+                    .map(|t| m.height(t, w.var - 28.0) + 4.0)
+                    .fold(0.0, f32::max);
+                // The pills of the tags wrap in their column (R-B24-01).
+                let hg = match tags {
+                    Some(pending) if !e.tags.is_empty() => {
+                        let labels: Vec<&str> = e
+                            .tags
+                            .iter()
+                            .map(|t| {
+                                if t == crate::line_tags::PENDING {
+                                    pending
+                                } else {
+                                    t.as_str()
+                                }
+                            })
+                            .collect();
+                        m.pills_height(&labels, w.tags - 10.0) + 4.0
+                    }
+                    _ => 0.0,
+                };
+                hs.max(ht).max(hr).max(hp).max(hv).max(hg).max(font.size) + pad
             };
             if full {
                 self.key = Some(key);
@@ -422,6 +562,25 @@ pub struct MenuLabels {
     pub review_from_trans: String,
     pub review_clear: String,
     pub key_review: String,
+    /// The Perso sub-menu (B-26).
+    pub perso: String,
+    pub perso_use: String,
+    pub perso_cancel: String,
+    pub perso_from_trans: String,
+    pub perso_clear: String,
+    /// The Variante sub-menu (B-27): its title, then per declared variant
+    /// its three entries (copy the translation, clear, mark up to date).
+    pub variant: String,
+    pub variant_items: Vec<[String; 3]>,
+    /// The Étiquettes sub-menu (B-24): its title, each tag of the document
+    /// (shown name, state on the lines the menu acts on: all, none or
+    /// some), « En attente de réponse » and its state, then Nouvelle
+    /// étiquette… and Gérer les étiquettes….
+    pub tags: String,
+    pub tag_items: Vec<(String, Option<bool>)>,
+    pub tag_pending: (String, Option<bool>),
+    pub tag_new: String,
+    pub tag_manage: String,
     /// The Historique sub-menu (A-18) and its shortcut (Ctrl+Alt+Z).
     pub history: String,
     pub history_previous: String,
@@ -482,6 +641,23 @@ pub enum MenuAction {
     ReviewAccept,
     ReviewFromTrans,
     ReviewClear,
+    /// Perso ▸ Utiliser la colonne Perso, Annuler la colonne Perso, Copier
+    /// la traduction dans Perso, Effacer Perso (B-26).
+    PersoUse,
+    PersoCancel,
+    PersoFromTrans,
+    PersoClear,
+    /// Variante ▸ (B-27), for the variant of that index.
+    VariantCopy(u8),
+    VariantClear(u8),
+    VariantCurrent(u8),
+    /// Étiquettes ▸ (B-24): pose (`true`) or take off the tag of that index
+    /// in [`MenuLabels::tag_items`], « En attente de réponse », a new tag,
+    /// the management window.
+    Tag(u16, bool),
+    TagPending(bool),
+    TagNew,
+    TagManage,
     /// Historique ▸ Revenir à la traduction précédente, Afficher
     /// l'historique de la ligne (A-18).
     HistoryPrevious,
@@ -532,11 +708,21 @@ pub struct GridLabels<'a> {
     /// The column titles: the six fixed ones, then Relecture
     /// ([`H_REVIEW`]), Provenance ([`H_PROV`]) and Commentaire
     /// ([`H_COMMENT`]).
-    pub headers: &'a [String; 10],
+    pub headers: &'a [String; 12],
     /// The Fichier column (« Tous les mods », B-25).
     pub file_col: bool,
     /// The Relecture column (A-17).
     pub review: bool,
+    /// The Perso column (B-26) and the tooltip of a Perso used, with
+    /// `{perso}` and `{trans}` to fill.
+    pub perso: bool,
+    pub perso_tip: &'a str,
+    /// The columns of the variants (B-27), by name, and the tooltip of a
+    /// variant to review.
+    pub variants: &'a [String],
+    pub stale_tip: &'a str,
+    /// The Étiquettes column (B-24); `None` hides it.
+    pub tags: Option<&'a TagsView>,
     /// The status buttons column (A-04); `None` hides it.
     pub status_buttons: Option<&'a StatusButtonLabels>,
     /// Shown in the empty body when filters leave no line (R-A10-06).
@@ -615,7 +801,11 @@ pub fn rich_tip(
     rtl: bool,
 ) {
     ui.set_max_width(480.0);
-    ui.label(egui::RichText::new((tips.identity)(e)).monospace().weak());
+    ui.label(
+        egui::RichText::new(rtl::v(ui, (tips.identity)(e)))
+            .monospace()
+            .weak(),
+    );
     if !text.is_empty() {
         ui.add_space(2.0);
         let lines: Vec<&str> = text.lines().collect();
@@ -628,12 +818,12 @@ pub fn rich_tip(
     }
     if !marks.is_empty() {
         ui.separator();
-        ui.label(egui::RichText::new((tips.marks_title)(marks.len())).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, (tips.marks_title)(marks.len()))).strong());
         for m in marks {
             let c = severity_color(ui.visuals(), m.severity);
             ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new(crate::icons::WARNING_CIRCLE).color(c));
-                ui.label(egui::RichText::new((tips.mark)(m)).color(c));
+                ui.label(egui::RichText::new(rtl::v(ui, (tips.mark)(m))).color(c));
             });
         }
     }
@@ -641,10 +831,10 @@ pub fn rich_tip(
         ui.separator();
     }
     if let Some((n, max)) = length {
-        ui.label((tips.length)(n, max));
+        ui.label(rtl::v(ui, (tips.length)(n, max)));
     }
     if let Some(o) = origin {
-        ui.label(o);
+        ui.label(rtl::v(ui, o));
     }
 }
 
@@ -684,6 +874,14 @@ pub struct GridOutput {
     pub review_edited: Option<usize>,
     pub review_focus_gained: Option<usize>,
     pub review_focus_lost: Option<usize>,
+    /// The Perso cell (B-26) that changed, gained or lost the focus.
+    pub perso_edited: Option<usize>,
+    pub perso_focus_gained: Option<usize>,
+    pub perso_focus_lost: Option<usize>,
+    /// The variant cell (B-27) that changed, gained or lost the focus.
+    pub variant_edited: Option<usize>,
+    pub variant_focus_gained: Option<(usize, String)>,
+    pub variant_focus_lost: Option<(usize, String)>,
     /// A status button of the column (A-04) was clicked: the line and the
     /// status asked; the application applies it to the line or its
     /// selection.
@@ -877,6 +1075,9 @@ pub struct MenuRow {
     pub has_trans: bool,
     /// The line has a review (A-17).
     pub has_review: bool,
+    /// The line has a Perso (B-26), and uses it.
+    pub has_perso: bool,
+    pub perso_on: bool,
     pub is_book: bool,
     /// Lines the menu acts on (1 when the line is outside the selection).
     pub sel_count: usize,
@@ -904,17 +1105,22 @@ pub fn row_menu(
         formid,
         has_trans,
         has_review,
+        has_perso,
+        perso_on,
         is_book,
         sel_count,
         is_info,
     } = *row;
     let clip_ok = menu.clipboard.as_deref().is_some_and(|t| !t.is_empty());
     let key = |ui: &mut egui::Ui, label: &str, k: &str, enabled: bool, tip: &str| -> bool {
-        let resp = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(k));
+        let resp = ui.add_enabled(
+            enabled,
+            egui::Button::new(rtl::t(label)).shortcut_text(rtl::t(k)),
+        );
         let resp = if enabled || tip.is_empty() {
             resp
         } else {
-            resp.on_disabled_hover_text(tip)
+            resp.on_disabled_hover_text(rtl::tip(tip))
         };
         resp.clicked()
     };
@@ -966,6 +1172,76 @@ pub fn row_menu(
             pick = Some(MenuAction::ReviewClear);
         }
     });
+    // Perso (B-26): on the line or the selection.
+    let many = sel_count > 1;
+    crate::ui::menus::submenu(ui, !unused, &menu.perso, |ui| {
+        if key(
+            ui,
+            &menu.perso_use,
+            "",
+            many || (has_perso && !perso_on),
+            "",
+        ) {
+            pick = Some(MenuAction::PersoUse);
+        }
+        if key(ui, &menu.perso_cancel, "", many || perso_on, "") {
+            pick = Some(MenuAction::PersoCancel);
+        }
+        if key(ui, &menu.perso_from_trans, "", many || has_trans, "") {
+            pick = Some(MenuAction::PersoFromTrans);
+        }
+        if key(ui, &menu.perso_clear, "", many || has_perso, "") {
+            pick = Some(MenuAction::PersoClear);
+        }
+    });
+    // Variante (B-27): per declared variant.
+    if !menu.variant_items.is_empty() {
+        crate::ui::menus::submenu(ui, !unused, &menu.variant, |ui| {
+            for (i, [copy, clear, current]) in menu.variant_items.iter().enumerate() {
+                if i > 0 {
+                    ui.separator();
+                }
+                let i = i as u8;
+                if key(ui, copy, "", true, "") {
+                    pick = Some(MenuAction::VariantCopy(i));
+                }
+                if key(ui, clear, "", true, "") {
+                    pick = Some(MenuAction::VariantClear(i));
+                }
+                if key(ui, current, "", true, "") {
+                    pick = Some(MenuAction::VariantCurrent(i));
+                }
+            }
+        });
+    }
+    // Étiquettes (B-24): a box per tag of the document, the reserved one,
+    // a new tag, the management window.
+    crate::ui::menus::submenu(ui, true, &menu.tags, |ui| {
+        let tick = |ui: &mut egui::Ui, label: &str, state: Option<bool>| -> bool {
+            let mut on = state == Some(true);
+            ui.add(egui::Checkbox::new(&mut on, rtl::t(label)).indeterminate(state.is_none()))
+                .clicked()
+        };
+        for (i, (label, state)) in menu.tag_items.iter().enumerate() {
+            if tick(ui, label, *state) {
+                pick = Some(MenuAction::Tag(i as u16, *state != Some(true)));
+            }
+        }
+        if !menu.tag_items.is_empty() {
+            ui.separator();
+        }
+        let (label, state) = &menu.tag_pending;
+        if tick(ui, label, *state) {
+            pick = Some(MenuAction::TagPending(*state != Some(true)));
+        }
+        ui.separator();
+        if key(ui, &menu.tag_new, "", true, "") {
+            pick = Some(MenuAction::TagNew);
+        }
+        if key(ui, &menu.tag_manage, "", true, "") {
+            pick = Some(MenuAction::TagManage);
+        }
+    });
     // Historique (A-18).
     crate::ui::menus::submenu(ui, !unused, &menu.history, |ui| {
         if key(ui, &menu.history_previous, &menu.key_history, true, "") {
@@ -998,7 +1274,7 @@ pub fn row_menu(
     } else {
         menu.status_one.clone()
     };
-    ui.label(egui::RichText::new(head).weak().small());
+    ui.label(egui::RichText::new(rtl::v(ui, head)).weak().small());
     for (k, st) in [
         Status::Validated,
         Status::Pending,
@@ -1015,12 +1291,12 @@ pub fn row_menu(
             "   ".to_string()
         };
         // The legend on its pastel, dark text: readable whatever the theme.
-        let text = egui::RichText::new(format!(" {mark}{} ", legends[st.index()]))
+        let text = egui::RichText::new(rtl::t(format!(" {mark}{} ", legends[st.index()])))
             .background_color(Color32::from_rgb(r, g, b))
             .color(on_pastel());
         let resp = ui.add_enabled(
             !unused,
-            egui::Button::new(text).shortcut_text(&menu.key_status[k]),
+            egui::Button::new(rtl::t(text)).shortcut_text(rtl::t(&menu.key_status[k])),
         );
         if resp.clicked() {
             pick = Some(MenuAction::Status(*st));
@@ -1091,7 +1367,7 @@ pub fn row_menu(
         }
         ui.separator();
         if ui
-            .add_enabled(can_undo, egui::Button::new(undo_label))
+            .add_enabled(can_undo, egui::Button::new(rtl::t(undo_label)))
             .clicked()
         {
             out.undo_requested = true;
@@ -1099,7 +1375,7 @@ pub fn row_menu(
             ui.close();
         }
         if ui
-            .add_enabled(can_redo, egui::Button::new(redo_label))
+            .add_enabled(can_redo, egui::Button::new(rtl::t(redo_label)))
             .clicked()
         {
             out.redo_requested = true;
@@ -1155,6 +1431,11 @@ pub fn draw(
         comment,
         col_menu,
         review,
+        perso,
+        perso_tip,
+        variants,
+        stale_tip,
+        tags,
         status_buttons,
         empty_msg,
         file_col,
@@ -1169,6 +1450,9 @@ pub fn draw(
     let opt = OptColumns {
         status_buttons: status_buttons.is_some(),
         review,
+        perso,
+        variants: variants.len(),
+        tags: tags.is_some(),
         provenance: prov_short.is_some(),
         comment: comment.is_some(),
         file: file_col,
@@ -1192,7 +1476,19 @@ pub fn draw(
     // translation and the review, and one text line — plus a little
     // vertical padding; kept between frames (the cache).
     let pad = 8.0;
-    let heights = cache.heights(ui, entries, visible, doc, &w, review, &font, pad);
+    let heights = cache.heights(
+        ui,
+        entries,
+        visible,
+        doc,
+        &w,
+        review,
+        perso,
+        variants,
+        tags.map(|t| t.pending.as_str()),
+        &font,
+        pad,
+    );
 
     let body_top = ui.cursor().top() + header_h;
     let body_left = ui.cursor().left();
@@ -1217,6 +1513,15 @@ pub fn draw(
         .column(Column::exact(edid_w))
         .column(Column::exact(src_w))
         .column(Column::exact(tgt_w));
+    if opt.perso {
+        table = table.column(Column::exact(w.perso));
+    }
+    for _ in 0..opt.variants {
+        table = table.column(Column::exact(w.var));
+    }
+    if opt.tags {
+        table = table.column(Column::exact(w.tags));
+    }
     if opt.review {
         table = table.column(Column::exact(w.review));
     }
@@ -1248,6 +1553,15 @@ pub fn draw(
         let at = if opt.status_buttons { 2 } else { 1 };
         shown.insert(at, (&headers[H_FILE], Some(FC::File), Some(SC::File)));
     }
+    if opt.perso {
+        shown.push((&headers[H_PERSO], None, None));
+    }
+    for name in variants {
+        shown.push((name.as_str(), None, None));
+    }
+    if opt.tags {
+        shown.push((&headers[H_TAGS], None, None));
+    }
     if opt.review {
         shown.push((&headers[H_REVIEW], Some(FC::Review), Some(SC::Review)));
     }
@@ -1273,13 +1587,13 @@ pub fn draw(
                                     SortDir::Desc => crate::icons::CARET_DOWN,
                                 };
                                 ui.label(
-                                    egui::RichText::new(format!("{title} {arrow}"))
+                                    egui::RichText::new(rtl::v(ui, format!("{title} {arrow}")))
                                         .strong()
                                         .color(accent),
                                 );
                             }
                             None => {
-                                ui.strong(*title);
+                                ui.strong(rtl::v(ui, *title));
                             }
                         }
                         let Some(fr) = filter_row.as_deref_mut() else {
@@ -1314,7 +1628,7 @@ pub fn draw(
                                     let resp = ui.add(edit);
                                     let esc = esc_down && resp.lost_focus();
                                     let resp = match err {
-                                        Some(e) => resp.on_hover_text(e),
+                                        Some(e) => resp.on_hover_text(rtl::tip(e)),
                                         None => resp,
                                     };
                                     if resp.changed() {
@@ -1330,7 +1644,7 @@ pub fn draw(
                                     if has_review_btn
                                         && ui
                                             .selectable_label(*fr.review_diff, "≠")
-                                            .on_hover_text(fr.review_diff_tip)
+                                            .on_hover_text(rtl::tip(fr.review_diff_tip))
                                             .clicked()
                                     {
                                         *fr.review_diff = !*fr.review_diff;
@@ -1346,7 +1660,7 @@ pub fn draw(
                                         active,
                                         egui::Button::new(crate::icons::BACKSPACE).small(),
                                     )
-                                    .on_hover_text(fr.clear_tip)
+                                    .on_hover_text(rtl::tip(fr.clear_tip))
                                     .clicked()
                                 {
                                     fr.filters.clear();
@@ -1369,7 +1683,7 @@ pub fn draw(
                     // A left click sorts (A-14, R-A14-02).
                     let resp = match scol {
                         Some(c) => {
-                            let resp = resp.on_hover_text(sort_tip);
+                            let resp = resp.on_hover_text(rtl::tip(sort_tip));
                             if resp.clicked() {
                                 out.header_clicked = Some(*c);
                             }
@@ -1380,14 +1694,17 @@ pub fn draw(
                     crate::ui::menus::context_menu(&resp, |ui| {
                         for (i, (label, on)) in col_menu.iter().enumerate() {
                             let mut v = *on;
-                            if ui.checkbox(&mut v, label).changed() {
+                            if ui.checkbox(&mut v, rtl::t(label)).changed() {
                                 toggled = Some(i);
                                 ui.close();
                             }
                         }
                         ui.separator();
                         if ui
-                            .add_enabled(sort.is_some(), egui::Button::new(file_order_label))
+                            .add_enabled(
+                                sort.is_some(),
+                                egui::Button::new(rtl::t(file_order_label)),
+                            )
                             .clicked()
                         {
                             out.file_order = true;
@@ -1436,6 +1753,8 @@ pub fn draw(
                 let formid = entries[idx].formid;
                 let has_trans = !entries[idx].trans.is_empty();
                 let has_review = !entries[idx].review.is_empty();
+                let has_perso = !entries[idx].perso.is_empty();
+                let perso_on = entries[idx].perso_on;
                 // The row context menu (M-01): one menu, the same on every cell.
                 let menu_row = MenuRow {
                     idx,
@@ -1444,6 +1763,8 @@ pub fn draw(
                     formid,
                     has_trans,
                     has_review,
+                    has_perso,
+                    perso_on,
                     is_book,
                     sel_count,
                     is_info: entries[idx].rec_sig == "INFO",
@@ -1495,7 +1816,7 @@ pub fn draw(
                     ui.painter().text(
                         rect.center_top() + egui::vec2(0.0, font.size * 0.7),
                         egui::Align2::CENTER_CENTER,
-                        cur.glyph(),
+                        rtl::t(cur.glyph()),
                         egui::FontId::proportional(12.0),
                         dark,
                     );
@@ -1515,7 +1836,7 @@ pub fn draw(
                         ui.painter().text(
                             egui::pos2(rect.right() - 3.0, rect.top() + 2.0),
                             egui::Align2::RIGHT_TOP,
-                            nature_icon(n),
+                            rtl::t(nature_icon(n)),
                             egui::FontId::proportional(11.0),
                             Color32::from_gray(95),
                         );
@@ -1527,10 +1848,13 @@ pub fn draw(
                     let resp = if nature.is_some() || origin.is_some() {
                         resp.on_hover_ui(|ui| {
                             if let Some(n) = nature {
-                                ui.label(format!("{} {}", nature_icon(n), (tips.nature)(n)));
+                                ui.label(rtl::v(
+                                    ui,
+                                    format!("{} {}", nature_icon(n), (tips.nature)(n)),
+                                ));
                             }
                             if let Some(o) = &origin {
-                                ui.label(o);
+                                ui.label(rtl::v(ui, o));
                             }
                         })
                     } else {
@@ -1547,7 +1871,7 @@ pub fn draw(
                         out.row_double_clicked = Some(idx);
                     }
                     let resp = if frozen {
-                        resp.on_hover_text(frozen_tip)
+                        resp.on_hover_text(rtl::tip(frozen_tip))
                     } else {
                         resp
                     };
@@ -1568,16 +1892,18 @@ pub fn draw(
                         let e = &entries[idx];
                         for (k, st) in STATUS_BUTTONS.iter().enumerate() {
                             let (r, g, b) = colors[st.index()];
-                            let text = egui::RichText::new(st.glyph()).color(dark).size(12.0);
-                            let button = egui::Button::new(text)
+                            let text = egui::RichText::new(rtl::t(st.glyph()))
+                                .color(dark)
+                                .size(12.0);
+                            let button = egui::Button::new(rtl::t(text))
                                 .fill(Color32::from_rgb(r, g, b))
                                 .selected(*st == cur)
                                 .min_size(egui::vec2(20.0, font.size + 4.0));
                             let enabled = st.applicable_to(e);
                             let resp = ui
                                 .add_enabled(enabled, button)
-                                .on_hover_text(&btn.tips[k])
-                                .on_disabled_hover_text(&btn.needs_trans[k]);
+                                .on_hover_text(rtl::tip(&btn.tips[k]))
+                                .on_disabled_hover_text(rtl::tip(&btn.needs_trans[k]));
                             if resp.clicked() {
                                 out.status_button = Some((idx, *st));
                             }
@@ -1596,7 +1922,7 @@ pub fn draw(
                     // Not selectable: the click goes to the row (A-03), the
                     // text is copied from the menu or the edit window.
                     ui.add(
-                        egui::Label::new(egui::RichText::new(text).color(dark))
+                        egui::Label::new(egui::RichText::new(rtl::t(text)).color(dark))
                             .wrap_mode(mode)
                             .selectable(false),
                     );
@@ -1614,7 +1940,7 @@ pub fn draw(
                             ui.scope_id().with(("fld", idx)),
                             egui::Sense::hover(),
                         )
-                        .on_hover_text(tip);
+                        .on_hover_text(rtl::tip(tip));
                     }
                 });
                 // A truncated label already shows its full text on hover: no
@@ -1654,7 +1980,8 @@ pub fn draw(
                         text_resp = Some(
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(&entries[idx].source).color(dark),
+                                    egui::RichText::new(rtl::v(ui, &entries[idx].source))
+                                        .color(dark),
                                 )
                                 .wrap()
                                 .selectable(true),
@@ -1700,7 +2027,7 @@ pub fn draw(
                             crate::ui::bidi::doc_label(ui, &e.source, rtl.0);
                         });
                     } else {
-                        hover.on_hover_text(&e.source);
+                        hover.on_hover_text(rtl::tip(&e.source));
                     }
                 });
 
@@ -1718,14 +2045,23 @@ pub fn draw(
                             &e.trans
                         };
                         ui.add(
-                            egui::Label::new(egui::RichText::new(shown).color(dark).weak())
-                                .wrap()
-                                .selectable(false),
+                            egui::Label::new(
+                                egui::RichText::new(rtl::v(ui, shown)).color(dark).weak(),
+                            )
+                            .wrap()
+                            .selectable(false),
                         )
-                        .on_hover_text(frozen_tip);
+                        .on_hover_text(rtl::tip(frozen_tip));
                         return;
                     }
-                    ui.visuals_mut().override_text_color = Some(dark);
+                    // A line that gives its Perso to the game (B-26): its
+                    // translation, the shared one, greyed.
+                    let text_color = if crate::perso::uses(&entries[idx]) {
+                        dark.gamma_multiply(0.45)
+                    } else {
+                        dark
+                    };
+                    ui.visuals_mut().override_text_color = Some(text_color);
                     // The editor fills the cell: a click anywhere in a tall
                     // row (long source) starts the edit, not only its first line.
                     let cell_h = ui.max_rect().height();
@@ -1738,7 +2074,8 @@ pub fn draw(
                     if rtl.1 {
                         edit = edit.align(egui::Align2::RIGHT_TOP);
                     }
-                    let mut layouter = crate::ui::special::layouter(font.clone(), dark, muted);
+                    let mut layouter =
+                        crate::ui::special::layouter(font.clone(), text_color, muted);
                     if show_special {
                         edit = edit.layouter(&mut layouter);
                     }
@@ -1767,10 +2104,10 @@ pub fn draw(
                             &entries[idx].trans,
                             rtl.1,
                             &font,
-                            dark,
+                            text_color,
                             area.width(),
                         );
-                        crate::ui::bidi::paint(ui, &laid, area, dark);
+                        crate::ui::bidi::paint(ui, &laid, area, text_color);
                     }
                     if focus_request == Some(idx) {
                         resp.request_focus();
@@ -1800,7 +2137,7 @@ pub fn draw(
                         ui.painter().text(
                             egui::pos2(cell.right() - 4.0, cell.top() + 2.0),
                             egui::Align2::RIGHT_TOP,
-                            report.badge(bytes_unit),
+                            rtl::t(report.badge(bytes_unit)),
                             small,
                             ui.visuals().error_fg_color,
                         );
@@ -1833,10 +2170,186 @@ pub fn draw(
                             crate::ui::bidi::doc_label(ui, &e.trans, rtl.1);
                         })
                     } else {
-                        resp.on_hover_text(&e.trans)
+                        resp.on_hover_text(rtl::tip(&e.trans))
                     };
                     crate::ui::menus::context_menu(&resp, |ui| menu_ui(ui, &mut out));
                 });
+                // --- Perso (B-26): editable like the translation; a P badge
+                //     on the right when the line gives it to the game.
+                if perso {
+                    row.col(|ui| {
+                        ui.painter().rect_filled(ui.max_rect(), 0.0, color);
+                        if frozen {
+                            return;
+                        }
+                        ui.visuals_mut().override_text_color = Some(dark);
+                        let used = crate::perso::uses(&entries[idx]);
+                        let cell = ui.max_rect();
+                        let cell_h = cell.height();
+                        let width = (w.perso - 20.0).max(20.0);
+                        let mut edit = egui::TextEdit::multiline(&mut entries[idx].perso)
+                            .id(ui.scope_id().with(("ximod-perso", idx)))
+                            .frame(egui::Frame::NONE)
+                            .margin(egui::Margin::symmetric(4, 2))
+                            .desired_rows(1)
+                            .min_size(egui::vec2(width, cell_h))
+                            .desired_width(width);
+                        if rtl.1 {
+                            edit = edit.align(egui::Align2::RIGHT_TOP);
+                        }
+                        let output = edit.show(ui);
+                        let resp = output.response.response;
+                        if !resp.has_focus()
+                            && crate::text::bidi::needed(&entries[idx].perso, rtl.1)
+                        {
+                            let r = resp.rect;
+                            ui.painter().rect_filled(r, 0.0, color);
+                            let area = r.shrink2(egui::vec2(4.0, 2.0));
+                            let laid = crate::ui::bidi::layout(
+                                ui,
+                                &entries[idx].perso,
+                                rtl.1,
+                                &font,
+                                dark,
+                                area.width(),
+                            );
+                            crate::ui::bidi::paint(ui, &laid, area, dark);
+                        }
+                        if used {
+                            let badge = egui::Rect::from_min_size(
+                                egui::pos2(cell.right() - 18.0, cell.top() + 3.0),
+                                egui::vec2(15.0, 15.0),
+                            );
+                            ui.painter()
+                                .rect_filled(badge, 3.0, Color32::from_rgb(232, 222, 245));
+                            let small = egui::FontId::proportional((font.size * 0.8).max(9.0));
+                            ui.painter().text(
+                                badge.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "P",
+                                small,
+                                dark,
+                            );
+                        }
+                        if resp.gained_focus() {
+                            out.perso_focus_gained = Some(idx);
+                        }
+                        if resp.lost_focus() {
+                            out.perso_focus_lost = Some(idx);
+                        }
+                        if resp.changed() {
+                            out.perso_edited = Some(idx);
+                        }
+                        if resp.secondary_clicked() {
+                            out.row_right_clicked = Some(idx);
+                        }
+                        let resp = if used {
+                            let e = &entries[idx];
+                            resp.on_hover_text(rtl::tip(
+                                perso_tip
+                                    .replace("{perso}", &e.perso)
+                                    .replace("{trans}", &e.trans),
+                            ))
+                        } else {
+                            resp
+                        };
+                        crate::ui::menus::context_menu(&resp, |ui| menu_ui(ui, &mut out));
+                    });
+                }
+                // --- The variants (B-27): editable like the translation; ⚠
+                //     when the translation changed after them.
+                for name in variants {
+                    row.col(|ui| {
+                        ui.painter().rect_filled(ui.max_rect(), 0.0, color);
+                        if frozen {
+                            return;
+                        }
+                        ui.visuals_mut().override_text_color = Some(dark);
+                        let cell = ui.max_rect();
+                        let width = (w.var - 20.0).max(20.0);
+                        let mut buf = entries[idx].variants.get(name).cloned().unwrap_or_default();
+                        let mut edit = egui::TextEdit::multiline(&mut buf)
+                            .id(ui.scope_id().with(("ximod-variant", name.as_str(), idx)))
+                            .frame(egui::Frame::NONE)
+                            .margin(egui::Margin::symmetric(4, 2))
+                            .desired_rows(1)
+                            .min_size(egui::vec2(width, cell.height()))
+                            .desired_width(width);
+                        if rtl.1 {
+                            edit = edit.align(egui::Align2::RIGHT_TOP);
+                        }
+                        let output = edit.show(ui);
+                        let resp = output.response.response;
+                        if resp.changed() {
+                            if buf.is_empty() {
+                                entries[idx].variants.remove(name);
+                            } else {
+                                entries[idx].variants.insert(name.clone(), buf.clone());
+                            }
+                            out.variant_edited = Some(idx);
+                        }
+                        if !resp.has_focus() && crate::text::bidi::needed(&buf, rtl.1) {
+                            let r = resp.rect;
+                            ui.painter().rect_filled(r, 0.0, color);
+                            let area = r.shrink2(egui::vec2(4.0, 2.0));
+                            let laid =
+                                crate::ui::bidi::layout(ui, &buf, rtl.1, &font, dark, area.width());
+                            crate::ui::bidi::paint(ui, &laid, area, dark);
+                        }
+                        let stale = crate::variants::is_stale(&entries[idx], name);
+                        if stale {
+                            let small = egui::FontId::proportional((font.size * 0.9).max(9.0));
+                            ui.painter().text(
+                                egui::pos2(cell.right() - 4.0, cell.top() + 2.0),
+                                egui::Align2::RIGHT_TOP,
+                                crate::icons::WARNING,
+                                small,
+                                ui.visuals().warn_fg_color,
+                            );
+                        }
+                        if resp.gained_focus() {
+                            out.variant_focus_gained = Some((idx, name.clone()));
+                        }
+                        if resp.lost_focus() {
+                            out.variant_focus_lost = Some((idx, name.clone()));
+                        }
+                        if resp.secondary_clicked() {
+                            out.row_right_clicked = Some(idx);
+                        }
+                        let resp = if stale {
+                            resp.on_hover_text(rtl::tip(stale_tip))
+                        } else {
+                            resp
+                        };
+                        crate::ui::menus::context_menu(&resp, |ui| menu_ui(ui, &mut out));
+                    });
+                }
+                // --- Étiquettes (B-24): the pills of the line's tags.
+                if let Some(view) = tags {
+                    row.col(|ui| {
+                        ui.painter().rect_filled(ui.max_rect(), 0.0, color);
+                        if frozen {
+                            return;
+                        }
+                        let width = (w.tags - 8.0).max(20.0);
+                        let resp = ui
+                            .allocate_ui(egui::vec2(width, ui.max_rect().height()), |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
+                                    ui.add_space(2.0);
+                                    for t in &entries[idx].tags {
+                                        tag_pill(ui, view.label(t), view.color(t));
+                                    }
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if resp.secondary_clicked() {
+                            out.row_right_clicked = Some(idx);
+                        }
+                        crate::ui::menus::context_menu(&resp, |ui| menu_ui(ui, &mut out));
+                    });
+                }
                 // --- Relecture (A-17): editable like the translation, in
                 //     blue when it differs from it, grey when it is the same.
                 if review {
@@ -1878,12 +2391,12 @@ pub fn draw(
                         ui.painter().rect_filled(ui.max_rect(), 0.0, color);
                         let text = short_of(&entries[idx]);
                         let resp = ui.add(
-                            egui::Label::new(egui::RichText::new(&text).color(dark))
+                            egui::Label::new(egui::RichText::new(rtl::v(ui, &text)).color(dark))
                                 .wrap_mode(egui::TextWrapMode::Truncate)
                                 .selectable(false),
                         );
                         if let Some(full) = prov_tip(&entries[idx]) {
-                            resp.on_hover_text(full);
+                            resp.on_hover_text(rtl::tip(full));
                         }
                     });
                 }
@@ -1895,13 +2408,14 @@ pub fn draw(
                         let text = comment_of(idx, &entries[idx]);
                         let shown = crate::comments::shown(&text);
                         let label = egui::Label::new(
-                            egui::RichText::new(shown.as_deref().unwrap_or(&text)).color(dark),
+                            egui::RichText::new(rtl::t(shown.as_deref().unwrap_or(&text)))
+                                .color(dark),
                         )
                         .wrap_mode(egui::TextWrapMode::Truncate)
                         .selectable(false);
                         let resp = ui.add(label);
                         if shown.is_some() {
-                            resp.on_hover_text(text.to_string());
+                            resp.on_hover_text(rtl::tip(text.to_string()));
                         }
                     });
                 }
@@ -1929,7 +2443,7 @@ pub fn draw(
         ui.painter().text(
             egui::pos2(body_left + 12.0, body_top + 12.0),
             egui::Align2::LEFT_TOP,
-            msg,
+            rtl::t(msg),
             font.clone(),
             ui.visuals().weak_text_color(),
         );

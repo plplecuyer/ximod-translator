@@ -351,9 +351,15 @@ impl Work {
 
     /// Vérifier la traduction (D-05, F12): the checks of the
     /// configuration on every line; (errors, warnings).
-    pub fn check(&mut self, ctx: &Ctx) -> crate::quality::Report {
+    /// The quality checks on the document, or on the lines that have one
+    /// of `tags` (B-24, `check --tag`).
+    pub fn check(&mut self, ctx: &Ctx, tags: &[String]) -> crate::quality::Report {
         let checks = crate::quality::Check::parse_set(&ctx.cfg.quality_checks);
-        let lines: Vec<usize> = (0..self.o.tm.entries.len()).collect();
+        let lines: Vec<usize> = if tags.is_empty() {
+            (0..self.o.tm.entries.len()).collect()
+        } else {
+            crate::line_tags::lines_with(&self.o.tm.entries, tags)
+        };
         let report = crate::quality::run_with_page(
             &self.o.tm.entries,
             &lines,
@@ -509,13 +515,13 @@ impl Work {
 
     /// Write the mod's dictionary (B-03) and the history of the session
     /// with it (A-18, D-46).
-    pub fn write_dict(&mut self, ctx: &Ctx) -> Result<usize, String> {
+    pub fn write_dict(&mut self, ctx: &Ctx) -> Result<crate::mod_dict::Written, String> {
         self.needs_target()?;
         let rows = crate::mod_dict::rows(&self.o.tm.entries);
         if rows.is_empty() && !self.dict.is_file() {
             return Err(crate::l10n!("dict-mod-nothing"));
         }
-        let n = crate::mod_dict::write(&crate::mod_dict::Write {
+        let w = crate::mod_dict::write_report(&crate::mod_dict::Write {
             entries: &self.o.tm.entries,
             rules: self.o.tm.meta.rules.clone(),
             rules_off: self.o.tm.meta.rules_off.clone(),
@@ -526,7 +532,11 @@ impl Work {
             ident: self.ident.as_ref(),
             backup_copies: ctx.cfg.backup_copies,
             old_months: ctx.cfg.old_data_months,
+            variants: self.o.tm.meta.variants.clone(),
+            common: self.o.tm.meta.common.clone(),
+            tags: self.o.tm.meta.tags.clone(),
         })?;
+        let n = w.rows;
         let log = self.undo.take_log();
         if ctx.cfg.history_enabled && !log.is_empty() {
             let path = crate::history::file_for(&self.dict);
@@ -538,7 +548,7 @@ impl Work {
             }
         }
         self.dict_written = Some(n);
-        Ok(n)
+        Ok(w)
     }
 
     /// The manifest of the work (R-D06-04): paths relative to `base`.

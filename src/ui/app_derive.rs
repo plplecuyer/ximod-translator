@@ -3,6 +3,7 @@
 //! essay on the active document), the derivations of the dialog Appliquer
 //! les assistants, and the derived lines that follow their parent.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -435,7 +436,7 @@ impl XimodApp {
         let f = self.assist_win.dfile.clone().unwrap_or_default();
         // 1 — the file.
         ui.label(
-            egui::RichText::new(self.i18n.t_args(
+            egui::RichText::new(rtl::t(self.i18n.t_args(
                 "derive-file",
                 &[
                     (
@@ -444,12 +445,16 @@ impl XimodApp {
                     ),
                     ("n", &f.rules.len().to_string()),
                 ],
-            ))
+            )))
             .weak()
             .small(),
         );
         ui.label(
-            egui::RichText::new(self.i18n.t_arg("derive-target-lang", "lang", &lang_name)).small(),
+            egui::RichText::new(rtl::v(
+                ui,
+                self.i18n.t_arg("derive-target-lang", "lang", &lang_name),
+            ))
+            .small(),
         );
         ui.add_space(4.0);
         // 2 — the rules.
@@ -480,26 +485,30 @@ impl XimodApp {
                     .min_col_width(50.0)
                     .show(ui, |ui| {
                         for c in &cols {
-                            ui.strong(c);
+                            ui.strong(rtl::v(ui, c));
                         }
                         ui.end_row();
                         for (k, r) in f.rules.iter().enumerate() {
                             if ui
-                                .selectable_label(self.assist_win.dsel == Some(k), &r.id)
+                                .selectable_label(self.assist_win.dsel == Some(k), rtl::t(&r.id))
                                 .clicked()
                             {
                                 self.assist_win.dsel = Some(k);
                             }
-                            ui.label(egui::RichText::new(&r.target).monospace());
-                            ui.label(egui::RichText::new(&r.src).monospace());
+                            ui.label(egui::RichText::new(rtl::v(ui, &r.target)).monospace());
+                            ui.label(egui::RichText::new(rtl::v(ui, &r.src)).monospace());
                             let mut parent = r.parents().join(", ");
                             if r.reference.is_some() {
                                 parent = format!("{parent} + {teaches_l}");
                             }
-                            ui.label(egui::RichText::new(parent).monospace());
+                            ui.label(egui::RichText::new(rtl::v(ui, parent)).monospace());
                             match r.dst_for(&lang) {
-                                Some(d) => ui.label(egui::RichText::new(d).monospace()),
-                                None => ui.label(egui::RichText::new(&inactive_l).weak().italics()),
+                                Some(d) => ui.label(egui::RichText::new(rtl::v(ui, d)).monospace()),
+                                None => ui.label(
+                                    egui::RichText::new(rtl::v(ui, &inactive_l))
+                                        .weak()
+                                        .italics(),
+                                ),
                             };
                             let mut on = r.enabled;
                             if ui.checkbox(&mut on, "").changed() {
@@ -516,13 +525,13 @@ impl XimodApp {
             if ui.small_button(crate::icons::CARET_DOWN).clicked() {
                 moved = Some(1);
             }
-            if ui.button(self.i18n.t("derive-add")).clicked() {
+            if ui.button(rtl::t(self.i18n.t("derive-add"))).clicked() {
                 add = true;
             }
             if ui
                 .add_enabled(
                     self.assist_win.dsel.is_some(),
-                    egui::Button::new(self.i18n.t("derive-remove")),
+                    egui::Button::new(rtl::t(self.i18n.t("derive-remove"))),
                 )
                 .clicked()
             {
@@ -542,7 +551,7 @@ impl XimodApp {
             })
             .collect();
         for m in &inactive {
-            ui.label(egui::RichText::new(m).weak().small());
+            ui.label(egui::RichText::new(rtl::v(ui, m)).weak().small());
         }
         // The rule chosen.
         let l_id = cols[0].clone();
@@ -632,11 +641,11 @@ impl XimodApp {
             let buf = w.dbuf.as_mut().expect("set above");
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(&l_id);
+                    ui.label(rtl::v(ui, &l_id));
                     touched |= ui
                         .add(egui::TextEdit::singleline(&mut r.id).desired_width(90.0))
                         .changed();
-                    ui.label(&l_target);
+                    ui.label(rtl::v(ui, &l_target));
                     touched |= ui
                         .add(
                             egui::TextEdit::singleline(&mut r.target)
@@ -644,7 +653,7 @@ impl XimodApp {
                                 .desired_width(90.0),
                         )
                         .changed();
-                    ui.label(&l_parent);
+                    ui.label(rtl::v(ui, &l_parent));
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut buf.1)
@@ -666,7 +675,7 @@ impl XimodApp {
                         touched = true;
                     }
                     let mut teaches = r.reference.as_deref() == Some("teaches");
-                    if ui.checkbox(&mut teaches, &teaches_l).changed() {
+                    if ui.checkbox(&mut teaches, rtl::t(&teaches_l)).changed() {
                         r.reference = teaches.then(|| "teaches".to_string());
                         touched = true;
                     }
@@ -675,13 +684,13 @@ impl XimodApp {
                     touched |= ui
                         .add(
                             egui::TextEdit::singleline(&mut r.src)
-                                .hint_text(&l_src_hint)
+                                .hint_text(rtl::t(&l_src_hint))
                                 .font(egui::TextStyle::Monospace)
                                 .desired_width(240.0),
                         )
                         .changed();
                     ui.label(crate::icons::ARROW_RIGHT);
-                    ui.label(&l_dst);
+                    ui.label(rtl::v(ui, &l_dst));
                     let mut dst = r.dst_for(&lang).unwrap_or_default().to_string();
                     if ui
                         .add(
@@ -705,11 +714,11 @@ impl XimodApp {
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(&l_strip);
+                    ui.label(rtl::v(ui, &l_strip));
                     if ui
                         .add(
                             egui::TextEdit::multiline(&mut buf.2)
-                                .hint_text(&l_strip_hint)
+                                .hint_text(rtl::t(&l_strip_hint))
                                 .desired_rows(2)
                                 .desired_width(200.0),
                         )
@@ -735,7 +744,7 @@ impl XimodApp {
                         touched = true;
                     }
                     ui.separator();
-                    ui.label(&l_gender);
+                    ui.label(rtl::v(ui, &l_gender));
                     let cur = r.gender_for(&lang);
                     let shown = gender_l
                         .iter()
@@ -743,10 +752,10 @@ impl XimodApp {
                         .map(|(_, s)| s.clone())
                         .unwrap_or_default();
                     egui::ComboBox::from_id_salt("ximod-derive-gender")
-                        .selected_text(shown)
+                        .selected_text(rtl::t(shown))
                         .show_field(ui, |ui| {
                             for (g, l) in &gender_l {
-                                if ui.selectable_label(cur == *g, l).clicked() {
+                                if ui.selectable_label(cur == *g, rtl::t(l)).clicked() {
                                     let mut m = match r.gender.take() {
                                         Some(PerLang::Langs(m)) => m,
                                         Some(PerLang::All(v)) => {
@@ -771,7 +780,7 @@ impl XimodApp {
                     let vars = patterns::variables(&r.src);
                     for (v, _) in vars.iter().filter(|(v, _)| v != "A") {
                         ui.separator();
-                        ui.label(format!("{v} :"));
+                        ui.label(rtl::v(ui, format!("{v} :")));
                         let cur: Option<Resolver> = match r.vars.get(v).map(Vec::as_slice) {
                             Some([x]) => Some(*x),
                             _ => None,
@@ -789,10 +798,10 @@ impl XimodApp {
                                     .unwrap_or_default()
                             });
                         egui::ComboBox::from_id_salt(("ximod-derive-var", v.clone()))
-                            .selected_text(shown)
+                            .selected_text(rtl::t(shown))
                             .show_field(ui, |ui| {
                                 for (x, l) in &preset_l {
-                                    if ui.selectable_label(cur == *x, l).clicked() {
+                                    if ui.selectable_label(cur == *x, rtl::t(l)).clicked() {
                                         match x {
                                             None => {
                                                 r.vars.remove(v);
@@ -812,7 +821,7 @@ impl XimodApp {
                     touched |= r.vars.len() != before;
                 });
                 ui.horizontal(|ui| {
-                    ui.label(&l_comment);
+                    ui.label(rtl::v(ui, &l_comment));
                     touched |= ui
                         .add(egui::TextEdit::singleline(&mut r.comment).desired_width(480.0))
                         .changed();
@@ -826,15 +835,15 @@ impl XimodApp {
         }
         // 3 — the essay on the active document.
         ui.add_space(4.0);
-        ui.strong(self.i18n.t("derive-try-title"));
+        ui.strong(rtl::v(ui, self.i18n.t("derive-try-title")));
         for (k, line) in self.derive_essay().iter().enumerate() {
-            let t = egui::RichText::new(line).small();
-            ui.label(if k == 0 { t } else { t.weak() });
+            let t = egui::RichText::new(rtl::t(line)).small();
+            ui.label(rtl::v(ui, if k == 0 { t } else { t.weak() }));
         }
         // A problem of the file, shown at once.
         if let Some(Err(e)) = self.assist_win.dfile.as_ref().map(|f| f.validate()) {
             let msg = self.derive_invalid(&e);
-            ui.colored_label(ui.visuals().error_fg_color, msg);
+            ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, msg));
         }
     }
 
@@ -842,21 +851,24 @@ impl XimodApp {
     pub(crate) fn derive_bottom(&mut self, ui: &mut egui::Ui) -> bool {
         let mut close = false;
         if let Some(e) = &self.assist_win.derror {
-            ui.colored_label(ui.visuals().error_fg_color, e);
+            ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
         }
         if let Some(m) = &self.assist_win.dmessage {
-            ui.label(egui::RichText::new(m).small());
+            ui.label(egui::RichText::new(rtl::v(ui, m)).small());
         }
         if self.assist_win.confirm_close {
             ui.horizontal(|ui| {
-                ui.colored_label(ui.visuals().warn_fg_color, self.i18n.t("rules-unsaved"));
-                if ui.button(self.i18n.t("btn-save")).clicked() && self.derive_save() {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    rtl::v(ui, self.i18n.t("rules-unsaved")),
+                );
+                if ui.button(rtl::t(self.i18n.t("btn-save"))).clicked() && self.derive_save() {
                     self.assist_win.confirm_close = false;
                     if !self.assist_win.dirty && !self.assist_win.pdirty {
                         self.assist_win.open = false;
                     }
                 }
-                if ui.button(self.i18n.t("matrices-discard")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("matrices-discard"))).clicked() {
                     self.assist_win.confirm_close = false;
                     self.assist_win.dfile = None;
                     self.assist_win.ddirty = false;
@@ -864,7 +876,7 @@ impl XimodApp {
                         self.assist_win.open = false;
                     }
                 }
-                if ui.button(self.i18n.t("btn-cancel")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() {
                     self.assist_win.confirm_close = false;
                 }
             });
@@ -874,7 +886,9 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     self.assist_win.ddirty,
-                    egui::Button::new(egui::RichText::new(self.i18n.t("btn-save")).strong()),
+                    egui::Button::new(
+                        egui::RichText::new(rtl::t(self.i18n.t("btn-save"))).strong(),
+                    ),
                 )
                 .clicked()
             {
@@ -883,18 +897,18 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     self.assist_win.duser,
-                    egui::Button::new(self.i18n.t("glossary-restore")),
+                    egui::Button::new(rtl::t(self.i18n.t("glossary-restore"))),
                 )
                 .clicked()
             {
                 action = 2;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(self.i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-close"))).clicked() {
                     close = true;
                 }
                 ui.label(
-                    egui::RichText::new(self.i18n.t("matrices-no-restart"))
+                    egui::RichText::new(rtl::v(ui, self.i18n.t("matrices-no-restart")))
                         .weak()
                         .small(),
                 );

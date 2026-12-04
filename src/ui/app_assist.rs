@@ -4,6 +4,7 @@
 //! the edit window) and the glossary of the active document, shared by F9
 //! and the Vocabulaire tab.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::sync::Arc;
 
@@ -421,7 +422,7 @@ impl XimodApp {
                         ),
                     ] {
                         if ui
-                            .selectable_label(self.assist_win.tab == tab, label)
+                            .selectable_label(self.assist_win.tab == tab, rtl::t(label))
                             .clicked()
                         {
                             self.assist_win.tab = tab;
@@ -498,13 +499,16 @@ impl XimodApp {
             .t_arg("glossary-which-game", "game", &self.assist_win.game);
         let dirty = self.assist_win.dirty;
         ui.horizontal(|ui| {
-            ui.label(&l_pair);
+            ui.label(rtl::v(ui, &l_pair));
             let cur = self.assist_win.pair.clone();
             egui::ComboBox::from_id_salt("ximod-assist-pair")
-                .selected_text(&cur)
+                .selected_text(rtl::t(&cur))
                 .show_field(ui, |ui| {
                     for p in &pairs {
-                        if ui.selectable_label(*p == cur, p).clicked() && *p != cur && !dirty {
+                        if ui.selectable_label(*p == cur, rtl::t(p)).clicked()
+                            && *p != cur
+                            && !dirty
+                        {
                             self.assist_win.pair = p.clone();
                             reload = true;
                         }
@@ -513,7 +517,7 @@ impl XimodApp {
             ui.separator();
             let gf = self.assist_win.game_file;
             if ui
-                .add_enabled(!dirty, egui::Button::selectable(!gf, &l_pair_file))
+                .add_enabled(!dirty, egui::Button::selectable(!gf, rtl::t(&l_pair_file)))
                 .clicked()
                 && gf
             {
@@ -521,7 +525,7 @@ impl XimodApp {
                 reload = true;
             }
             if ui
-                .add_enabled(!dirty, egui::Button::selectable(gf, &l_game_file))
+                .add_enabled(!dirty, egui::Button::selectable(gf, rtl::t(&l_game_file)))
                 .clicked()
                 && !gf
             {
@@ -534,18 +538,21 @@ impl XimodApp {
             return;
         }
         ui.label(
-            egui::RichText::new(self.i18n.t_args(
-                "glossary-file",
-                &[
-                    ("path", &format!("{}/{name} ({origin_w})", glossary::DIR)),
-                    ("groups", &groups_n.to_string()),
-                    ("terms", &terms_n.to_string()),
-                ],
+            egui::RichText::new(rtl::v(
+                ui,
+                self.i18n.t_args(
+                    "glossary-file",
+                    &[
+                        ("path", &format!("{}/{name} ({origin_w})", glossary::DIR)),
+                        ("groups", &groups_n.to_string()),
+                        ("terms", &terms_n.to_string()),
+                    ],
+                ),
             ))
             .weak()
             .small(),
         )
-        .on_hover_text(path.display().to_string());
+        .on_hover_text(rtl::tip(path.display().to_string()));
         ui.add_space(4.0);
         let height = ui.available_height();
         let mut touched = false;
@@ -576,7 +583,7 @@ impl XimodApp {
         let l_remove = self.i18n.t("glossary-group-remove");
         let l_name = self.i18n.t("glossary-group-name");
         let l_new = self.i18n.t("glossary-group-new");
-        ui.strong(self.i18n.t("glossary-groups"));
+        ui.strong(rtl::v(ui, self.i18n.t("glossary-groups")));
         let w = &mut self.assist_win;
         let Some(f) = w.file.as_mut() else {
             return false;
@@ -588,7 +595,7 @@ impl XimodApp {
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
                     for (k, g) in f.groups.iter().enumerate() {
                         let label = format!("{} ({})", g.name, g.terms.len());
-                        if ui.selectable_label(k == w.group, label).clicked() {
+                        if ui.selectable_label(k == w.group, rtl::t(label)).clicked() {
                             w.group = k;
                             w.term = None;
                         }
@@ -597,7 +604,7 @@ impl XimodApp {
             });
         if let Some(g) = f.groups.get_mut(w.group) {
             ui.horizontal(|ui| {
-                ui.label(&l_name);
+                ui.label(rtl::v(ui, &l_name));
                 if ui
                     .add(egui::TextEdit::singleline(&mut g.name).desired_width(GROUPS_W - 60.0))
                     .changed()
@@ -607,7 +614,7 @@ impl XimodApp {
             });
         }
         ui.horizontal(|ui| {
-            if ui.button(&l_add).clicked() {
+            if ui.button(rtl::t(&l_add)).clicked() {
                 let mut name = l_new.clone();
                 let mut n = 2;
                 while f.groups.iter().any(|g| g.name.eq_ignore_ascii_case(&name)) {
@@ -623,7 +630,10 @@ impl XimodApp {
                 touched = true;
             }
             if ui
-                .add_enabled(w.group < f.groups.len(), egui::Button::new(&l_remove))
+                .add_enabled(
+                    w.group < f.groups.len(),
+                    egui::Button::new(rtl::t(&l_remove)),
+                )
                 .clicked()
             {
                 f.groups.remove(w.group);
@@ -677,7 +687,7 @@ impl XimodApp {
         };
         ui.add(
             egui::TextEdit::singleline(&mut self.assist_win.filter)
-                .hint_text(&l_filter)
+                .hint_text(rtl::t(&l_filter))
                 .desired_width(360.0),
         );
         let filter = self.assist_win.filter.trim().to_lowercase();
@@ -700,7 +710,7 @@ impl XimodApp {
                     .min_col_width(60.0)
                     .show(ui, |ui| {
                         for c in &cols {
-                            ui.strong(c);
+                            ui.strong(rtl::v(ui, c));
                         }
                         ui.end_row();
                         for (k, t) in g.terms.iter().enumerate() {
@@ -711,39 +721,44 @@ impl XimodApp {
                             {
                                 continue;
                             }
-                            if ui.selectable_label(w.term == Some(k), &t.src).clicked() {
+                            if ui
+                                .selectable_label(w.term == Some(k), rtl::t(&t.src))
+                                .clicked()
+                            {
                                 w.term = Some(k);
                             }
-                            ui.label(&shown);
-                            ui.label(words(&class_l, t.class));
-                            ui.label(if t.whole { &yes } else { &no });
-                            ui.label(
+                            ui.label(rtl::v(ui, &shown));
+                            ui.label(rtl::v(ui, words(&class_l, t.class)));
+                            ui.label(rtl::v(ui, if t.whole { &yes } else { &no }));
+                            ui.label(rtl::v(
+                                ui,
                                 pos_l
                                     .iter()
                                     .find(|(p, _)| *p == t.pos)
                                     .map(|(_, s)| s.as_str())
                                     .unwrap_or(""),
-                            );
-                            ui.label(if t.case { &yes } else { &no });
-                            ui.label(
+                            ));
+                            ui.label(rtl::v(ui, if t.case { &yes } else { &no }));
+                            ui.label(rtl::v(
+                                ui,
                                 gender_l
                                     .iter()
                                     .find(|(x, _)| *x == t.gender)
                                     .map(|(_, s)| s.as_str())
                                     .unwrap_or(""),
-                            );
+                            ));
                             ui.end_row();
                         }
                     });
             });
         ui.horizontal(|ui| {
-            if ui.button(&l_add).clicked() {
+            if ui.button(rtl::t(&l_add)).clicked() {
                 g.terms.push(Term::default());
                 w.term = Some(g.terms.len() - 1);
                 touched = true;
             }
             if ui
-                .add_enabled(w.term.is_some(), egui::Button::new(&l_remove))
+                .add_enabled(w.term.is_some(), egui::Button::new(rtl::t(&l_remove)))
                 .clicked()
                 && let Some(k) = w.term
                 && k < g.terms.len()
@@ -758,50 +773,52 @@ impl XimodApp {
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(&cols[0]).small());
+                        ui.label(egui::RichText::new(rtl::v(ui, &cols[0])).small());
                         touched |= ui
                             .add(egui::TextEdit::singleline(&mut t.src).desired_width(200.0))
                             .changed();
                     });
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(&cols[1]).small());
+                        ui.label(egui::RichText::new(rtl::v(ui, &cols[1])).small());
                         touched |= ui
                             .add(egui::TextEdit::singleline(&mut t.dst).desired_width(200.0))
                             .changed();
                     });
-                    touched |= ui.checkbox(&mut t.whole, &cols[3]).changed();
+                    touched |= ui.checkbox(&mut t.whole, rtl::t(&cols[3])).changed();
                     egui::ComboBox::from_id_salt("ximod-assist-class")
-                        .selected_text(words(&class_l, t.class))
+                        .selected_text(rtl::t(words(&class_l, t.class)))
                         .show_field(ui, |ui| {
                             for (c, l) in &class_l {
-                                touched |= ui.selectable_value(&mut t.class, *c, l).changed();
+                                touched |=
+                                    ui.selectable_value(&mut t.class, *c, rtl::t(l)).changed();
                             }
                         });
-                    touched |= ui.checkbox(&mut t.case, &cols[5]).changed();
+                    touched |= ui.checkbox(&mut t.case, rtl::t(&cols[5])).changed();
                     egui::ComboBox::from_id_salt("ximod-assist-gender")
-                        .selected_text(
+                        .selected_text(rtl::t(
                             gender_l
                                 .iter()
                                 .find(|(x, _)| *x == t.gender)
                                 .map(|(_, s)| s.clone())
                                 .unwrap_or_default(),
-                        )
+                        ))
                         .show_field(ui, |ui| {
                             for (x, l) in &gender_l {
-                                touched |= ui.selectable_value(&mut t.gender, *x, l).changed();
+                                touched |=
+                                    ui.selectable_value(&mut t.gender, *x, rtl::t(l)).changed();
                             }
                         });
                     egui::ComboBox::from_id_salt("ximod-assist-pos")
-                        .selected_text(
+                        .selected_text(rtl::t(
                             pos_l
                                 .iter()
                                 .find(|(p, _)| *p == t.pos)
                                 .map(|(_, s)| s.clone())
                                 .unwrap_or_default(),
-                        )
+                        ))
                         .show_field(ui, |ui| {
                             for (p, l) in &pos_l {
-                                touched |= ui.selectable_value(&mut t.pos, *p, l).changed();
+                                touched |= ui.selectable_value(&mut t.pos, *p, rtl::t(l)).changed();
                             }
                         });
                 });
@@ -810,7 +827,7 @@ impl XimodApp {
                     || !t.forms.is_empty()
                 {
                     ui.horizontal(|ui| {
-                        ui.label(&l_forms);
+                        ui.label(rtl::v(ui, &l_forms));
                         for gd in FORMS {
                             let slot = t.forms.slot_mut(gd);
                             let mut s = slot.clone().unwrap_or_default();
@@ -828,7 +845,7 @@ impl XimodApp {
         }
         // The essay (5): the file as edited, before saving.
         ui.horizontal(|ui| {
-            ui.label(&l_try);
+            ui.label(rtl::v(ui, &l_try));
             ui.add(egui::TextEdit::singleline(&mut w.trial).desired_width(320.0));
         });
         let trial = w.trial.clone();
@@ -836,7 +853,7 @@ impl XimodApp {
             let a = self.assist_edited();
             let bases = self.assist_bases();
             let shown = self.assist_trial(&a, &trial, &bases);
-            ui.label(egui::RichText::new(shown).small());
+            ui.label(egui::RichText::new(rtl::v(ui, shown)).small());
         }
         // A problem of the group, shown at once.
         if let Some(e) = self
@@ -847,7 +864,7 @@ impl XimodApp {
             .and_then(glossary::group_problem)
         {
             let msg = self.glossary_invalid(&e);
-            ui.colored_label(ui.visuals().error_fg_color, msg);
+            ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, msg));
         }
         touched
     }
@@ -946,24 +963,27 @@ impl XimodApp {
     fn assist_bottom(&mut self, ui: &mut egui::Ui) -> bool {
         let mut close = false;
         if let Some(e) = &self.assist_win.error {
-            ui.colored_label(ui.visuals().error_fg_color, e);
+            ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
         }
         if let Some(m) = &self.assist_win.message {
-            ui.label(egui::RichText::new(m).small());
+            ui.label(egui::RichText::new(rtl::v(ui, m)).small());
         }
         if self.assist_win.confirm_close {
             ui.horizontal(|ui| {
-                ui.colored_label(ui.visuals().warn_fg_color, self.i18n.t("rules-unsaved"));
-                if ui.button(self.i18n.t("btn-save")).clicked() && self.assist_save() {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    rtl::v(ui, self.i18n.t("rules-unsaved")),
+                );
+                if ui.button(rtl::t(self.i18n.t("btn-save"))).clicked() && self.assist_save() {
                     self.assist_win.confirm_close = false;
                     self.assist_win.open = false;
                 }
-                if ui.button(self.i18n.t("matrices-discard")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("matrices-discard"))).clicked() {
                     self.assist_win.confirm_close = false;
                     self.assist_win.open = false;
                     self.assist_win.file = None;
                 }
-                if ui.button(self.i18n.t("btn-cancel")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() {
                     self.assist_win.confirm_close = false;
                 }
             });
@@ -973,33 +993,38 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     self.assist_win.dirty,
-                    egui::Button::new(egui::RichText::new(self.i18n.t("btn-save")).strong()),
+                    egui::Button::new(
+                        egui::RichText::new(rtl::t(self.i18n.t("btn-save"))).strong(),
+                    ),
                 )
                 .clicked()
             {
                 action = 1;
             }
-            if ui.button(self.i18n.t("glossary-import")).clicked() {
+            if ui.button(rtl::t(self.i18n.t("glossary-import"))).clicked() {
                 action = 2;
             }
             if ui
                 .add_enabled(
                     self.assist_win.origin == Some(Origin::User),
-                    egui::Button::new(self.i18n.t("glossary-restore")),
+                    egui::Button::new(rtl::t(self.i18n.t("glossary-restore"))),
                 )
                 .clicked()
             {
                 action = 3;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(self.i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-close"))).clicked() {
                     close = true;
                 }
                 ui.label(
-                    egui::RichText::new(super::with_keys(
-                        ui.ctx(),
-                        &self.i18n,
-                        self.i18n.t("glossary-shortcut-hint"),
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        super::with_keys(
+                            ui.ctx(),
+                            &self.i18n,
+                            self.i18n.t("glossary-shortcut-hint"),
+                        ),
                     ))
                     .weak()
                     .small(),
@@ -1171,7 +1196,7 @@ impl XimodApp {
         let (l_ok, l_cancel) = (self.i18n.t("btn-ok"), self.i18n.t("btn-cancel"));
         let mut ok = false;
         let mut cancel = false;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -1180,19 +1205,19 @@ impl XimodApp {
                 egui::Grid::new("ximod-add-term")
                     .num_columns(2)
                     .show(ui, |ui| {
-                        ui.label(&l_group);
+                        ui.label(rtl::v(ui, &l_group));
                         ui.horizontal(|ui| {
                             let cur = match dlg.group {
                                 Some(k) => dlg.groups.get(k).cloned().unwrap_or_default(),
                                 None => l_new.clone(),
                             };
                             egui::ComboBox::from_id_salt("ximod-add-term-group")
-                                .selected_text(cur)
+                                .selected_text(rtl::t(cur))
                                 .show_field(ui, |ui| {
                                     for (k, g) in dlg.groups.iter().enumerate() {
-                                        ui.selectable_value(&mut dlg.group, Some(k), g);
+                                        ui.selectable_value(&mut dlg.group, Some(k), rtl::t(g));
                                     }
-                                    ui.selectable_value(&mut dlg.group, None, &l_new);
+                                    ui.selectable_value(&mut dlg.group, None, rtl::t(&l_new));
                                 });
                             if dlg.group.is_none() {
                                 ui.add(
@@ -1202,7 +1227,7 @@ impl XimodApp {
                             }
                         });
                         ui.end_row();
-                        ui.label(&l_src);
+                        ui.label(rtl::v(ui, &l_src));
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut dlg.term.src).desired_width(300.0),
                         );
@@ -1211,44 +1236,44 @@ impl XimodApp {
                             dlg.needs_focus = false;
                         }
                         ui.end_row();
-                        ui.label(&l_dst);
+                        ui.label(rtl::v(ui, &l_dst));
                         ui.add(egui::TextEdit::singleline(&mut dlg.term.dst).desired_width(300.0));
                         ui.end_row();
-                        ui.label(&l_class);
+                        ui.label(rtl::v(ui, &l_class));
                         ui.horizontal(|ui| {
                             egui::ComboBox::from_id_salt("ximod-add-term-class")
-                                .selected_text(
+                                .selected_text(rtl::t(
                                     class_l
                                         .iter()
                                         .find(|(c, _)| *c == dlg.term.class)
                                         .map(|(_, s)| s.clone())
                                         .unwrap_or_default(),
-                                )
+                                ))
                                 .show_field(ui, |ui| {
                                     for (c, l) in &class_l {
-                                        ui.selectable_value(&mut dlg.term.class, *c, l);
+                                        ui.selectable_value(&mut dlg.term.class, *c, rtl::t(l));
                                     }
                                 });
-                            ui.label(&l_gender);
+                            ui.label(rtl::v(ui, &l_gender));
                             egui::ComboBox::from_id_salt("ximod-add-term-gender")
-                                .selected_text(
+                                .selected_text(rtl::t(
                                     gender_l
                                         .iter()
                                         .find(|(x, _)| *x == dlg.term.gender)
                                         .map(|(_, s)| s.clone())
                                         .unwrap_or_default(),
-                                )
+                                ))
                                 .show_field(ui, |ui| {
                                     for (x, l) in &gender_l {
-                                        ui.selectable_value(&mut dlg.term.gender, *x, l);
+                                        ui.selectable_value(&mut dlg.term.gender, *x, rtl::t(l));
                                     }
                                 });
-                            ui.checkbox(&mut dlg.term.whole, &l_whole);
-                            ui.checkbox(&mut dlg.term.case, &l_case);
+                            ui.checkbox(&mut dlg.term.whole, rtl::t(&l_whole));
+                            ui.checkbox(&mut dlg.term.case, rtl::t(&l_case));
                         });
                         ui.end_row();
                         if matches!(dlg.term.class, Class::Adj | Class::People | Class::Color) {
-                            ui.label(&l_forms);
+                            ui.label(rtl::v(ui, &l_forms));
                             ui.horizontal(|ui| {
                                 for gd in FORMS {
                                     let slot = dlg.term.forms.slot_mut(gd);
@@ -1265,18 +1290,20 @@ impl XimodApp {
                         }
                     });
                 if let Some(e) = &dlg.error {
-                    ui.colored_label(ui.visuals().error_fg_color, e);
+                    ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
                 }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(&l_cancel).clicked()
+                        if ui.button(rtl::t(&l_cancel)).clicked()
                             || ui.input_mut(|i| {
                                 i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                             })
                         {
                             cancel = true;
                         }
-                        if ui.button(egui::RichText::new(&l_ok).strong()).clicked()
+                        if ui
+                            .button(egui::RichText::new(rtl::t(&l_ok)).strong())
+                            .clicked()
                             || ui.input_mut(|i| {
                                 i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                             })
@@ -1655,7 +1682,7 @@ impl XimodApp {
         let mut do_apply = false;
         let mut cancel = false;
         let dlg = &mut self.assist_dlg;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -1666,16 +1693,16 @@ impl XimodApp {
                 egui::Grid::new("ximod-assist-dlg")
                     .num_columns(2)
                     .show(ui, |ui| {
-                        ui.strong(&l_assist);
+                        ui.strong(rtl::v(ui, &l_assist));
                         ui.vertical(|ui| {
-                            ui.checkbox(&mut dlg.opts.glossary, &l_glossary);
+                            ui.checkbox(&mut dlg.opts.glossary, rtl::t(&l_glossary));
                             ui.add_enabled(
                                 has_patterns,
-                                egui::Checkbox::new(&mut dlg.opts.patterns, &l_compose),
+                                egui::Checkbox::new(&mut dlg.opts.patterns, rtl::t(&l_compose)),
                             );
                             ui.add_enabled(
                                 n_derive > 0,
-                                egui::Checkbox::new(&mut dlg.opts.derive, &l_derive),
+                                egui::Checkbox::new(&mut dlg.opts.derive, rtl::t(&l_derive)),
                             );
                         });
                         ui.end_row();
@@ -1684,19 +1711,19 @@ impl XimodApp {
                 // 2 — scope and overwriting.
                 ui.columns(2, |cols| {
                     cols[0].group(|ui| {
-                        ui.strong(&l_scope_h);
+                        ui.strong(rtl::v(ui, &l_scope_h));
                         for (s, l) in [
                             (Scope::Document, &l_scope[0]),
                             (Scope::View, &l_scope[1]),
                             (Scope::Selection, &l_scope[2]),
                         ] {
-                            ui.radio_value(&mut dlg.scope, s, l);
+                            ui.radio_value(&mut dlg.scope, s, rtl::t(l));
                         }
                     });
                     cols[1].group(|ui| {
-                        ui.strong(&l_over_h);
+                        ui.strong(rtl::v(ui, &l_over_h));
                         for (o, l) in &labels_over {
-                            ui.radio_value(&mut dlg.opts.overwrite, *o, l);
+                            ui.radio_value(&mut dlg.opts.overwrite, *o, rtl::t(l));
                         }
                     });
                 });
@@ -1704,21 +1731,21 @@ impl XimodApp {
                 // 3 — the preview.
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.strong(&l_preview);
+                    ui.strong(rtl::v(ui, &l_preview));
                     for (line, strong) in &preview {
                         if *strong {
-                            ui.label(egui::RichText::new(line).strong());
+                            ui.label(egui::RichText::new(rtl::v(ui, line)).strong());
                         } else {
-                            ui.label(line);
+                            ui.label(rtl::v(ui, line));
                         }
                     }
-                    ui.label(egui::RichText::new(&l_undo).weak());
+                    ui.label(egui::RichText::new(rtl::v(ui, &l_undo)).weak());
                 });
-                ui.label(egui::RichText::new(&l_never).weak().small());
+                ui.label(egui::RichText::new(rtl::v(ui, &l_never)).weak().small());
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(&l_cancel).clicked()
+                        if ui.button(rtl::t(&l_cancel)).clicked()
                             || ui.input_mut(|i| {
                                 i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                             })
@@ -1728,7 +1755,7 @@ impl XimodApp {
                         if ui
                             .add_enabled(
                                 can_apply,
-                                egui::Button::new(egui::RichText::new(&l_apply).strong()),
+                                egui::Button::new(egui::RichText::new(rtl::t(&l_apply)).strong()),
                             )
                             .clicked()
                         {

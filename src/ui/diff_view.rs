@@ -3,6 +3,7 @@
 //! has in addition, red for what the other has, readable in both themes;
 //! ⇄ Inverser reads the difference from the entry.
 
+use crate::ui::rtl;
 use eframe::egui::{self, Color32};
 
 use crate::diff::{Diff, visible_blanks};
@@ -83,7 +84,11 @@ pub fn show(ui: &mut egui::Ui, diff: &Diff, swapped: &mut bool, labels: &DiffLab
     let (plus, minus, on_bg) = colours(ui.visuals().dark_mode);
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(egui::RichText::new(labels.title).strong().small());
+        ui.label(
+            egui::RichText::new(rtl::v(ui, labels.title))
+                .strong()
+                .small(),
+        );
         // The reference first (its extras in green), then the other (red).
         let rows: [Row<'_>; 2] = if *swapped {
             [
@@ -101,17 +106,17 @@ pub fn show(ui: &mut egui::Ui, diff: &Diff, swapped: &mut bool, labels: &DiffLab
             ui.horizontal_top(|ui| {
                 ui.allocate_ui(egui::vec2(label_w, 0.0), |ui| {
                     ui.add(
-                        egui::Label::new(egui::RichText::new(label).weak())
+                        egui::Label::new(egui::RichText::new(rtl::v(ui, label)).weak())
                             .truncate()
                             .selectable(false),
                     );
                 });
                 let j = job(ui, runs, bg, on_bg);
-                ui.add(egui::Label::new(j).selectable(false));
+                ui.add(egui::Label::new(rtl::v(ui, j)).selectable(false));
             });
         }
         ui.horizontal(|ui| {
-            if ui.small_button(labels.swap).clicked() {
+            if ui.small_button(rtl::t(labels.swap)).clicked() {
                 *swapped = !*swapped;
             }
             let legend = if *swapped {
@@ -119,10 +124,14 @@ pub fn show(ui: &mut egui::Ui, diff: &Diff, swapped: &mut bool, labels: &DiffLab
             } else {
                 labels.legend
             };
-            ui.label(egui::RichText::new(legend).weak().small());
+            ui.label(egui::RichText::new(rtl::v(ui, legend)).weak().small());
         });
         if diff.word_mode {
-            ui.label(egui::RichText::new(labels.word_mode).weak().small());
+            ui.label(
+                egui::RichText::new(rtl::v(ui, labels.word_mode))
+                    .weak()
+                    .small(),
+            );
         }
     });
 }

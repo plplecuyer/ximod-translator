@@ -20,7 +20,7 @@ pub struct Laid {
 /// The lines of a paragraph cut at `max_width` on its words (the spaces
 /// stay at the end of their word); a word wider than the line is cut on
 /// its characters.
-fn cut_lines(
+pub(crate) fn cut_lines(
     fonts: &mut egui::epaint::FontsView<'_>,
     para: &str,
     font: &egui::FontId,

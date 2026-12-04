@@ -153,10 +153,13 @@ impl Generator<'_> {
         parts.join(SEP)
     }
 
-    /// The whole comment: the author's text first (R-C03-03), then the
-    /// generated part.
+    /// The whole comment: the user's note first (B-24), then the author's
+    /// text (R-C03-03), then the generated part.
     pub fn full(&self, e: &TmEntry) -> String {
-        join(&self.i18n.localize(&e.comment), &self.generated(e))
+        join(
+            &e.note,
+            &join(&self.i18n.localize(&e.comment), &self.generated(e)),
+        )
     }
 }
 

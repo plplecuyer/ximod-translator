@@ -10,6 +10,7 @@
 //! Validation runs after every change (R-A06-05); an invalid file cannot be
 //! saved. Changes apply at the next load of a plugin (R-A06-06).
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::path::PathBuf;
 
@@ -395,14 +396,14 @@ impl FieldsEditor {
 
         // ---- Top bar: game, file, filter ----
         ui.horizontal(|ui| {
-            ui.label(i18n.t("fields-game"));
+            ui.label(rtl::v(ui, i18n.t("fields-game")));
             let mut new_game: Option<Game> = None;
             egui::ComboBox::from_id_salt("fields_game")
-                .selected_text(self.game.display_name())
+                .selected_text(rtl::t(self.game.display_name()))
                 .show_field(ui, |ui| {
                     for g in Game::ALL {
                         if ui
-                            .selectable_label(*g == self.game, g.display_name())
+                            .selectable_label(*g == self.game, rtl::t(g.display_name()))
                             .clicked()
                             && *g != self.game
                         {
@@ -414,32 +415,36 @@ impl FieldsEditor {
                 self.load(g);
             }
             ui.add_space(12.0);
-            ui.label(i18n.t("fields-file"));
+            ui.label(rtl::v(ui, i18n.t("fields-file")));
             let (path, tag) = match &self.source {
                 FieldSource::User(p) => (p.display().to_string(), i18n.t("fields-src-user")),
                 FieldSource::Shipped(p) => (p.display().to_string(), i18n.t("fields-src-shipped")),
                 FieldSource::Builtin => (String::from("—"), i18n.t("fields-src-builtin")),
             };
             ui.add(
-                egui::Label::new(egui::RichText::new(i18n.paren(&path, &tag)).weak()).truncate(),
+                egui::Label::new(egui::RichText::new(rtl::v(ui, i18n.paren(&path, &tag))).weak())
+                    .truncate(),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(i18n.t("btn-clear")).clicked() {
+                if ui.button(rtl::t(i18n.t("btn-clear"))).clicked() {
                     self.filter.clear();
                 }
                 ui.add(
                     egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text(i18n.t("fields-filter-hint"))
+                        .hint_text(rtl::t(i18n.t("fields-filter-hint")))
                         .desired_width(260.0),
                 );
             });
         });
         if let Some(parent) = &self.header.inherits {
             ui.label(
-                egui::RichText::new(i18n.t_arg(
-                    "fields-inherits",
-                    "game",
-                    Game::from_id(parent).display_name(),
+                egui::RichText::new(rtl::v(
+                    ui,
+                    i18n.t_arg(
+                        "fields-inherits",
+                        "game",
+                        Game::from_id(parent).display_name(),
+                    ),
                 ))
                 .weak()
                 .small(),
@@ -516,9 +521,9 @@ impl FieldsEditor {
                         "fields-col-comment",
                     ] {
                         h.col(|ui| {
-                            let r = ui.strong(i18n.t(key));
+                            let r = ui.strong(rtl::v(ui, i18n.t(key)));
                             if key == "fields-col-list" {
-                                r.on_hover_text(i18n.t("fields-col-list-tip"));
+                                r.on_hover_text(rtl::tip(i18n.t("fields-col-list-tip")));
                             }
                         });
                     }
@@ -531,7 +536,7 @@ impl FieldsEditor {
                         let bad = bad_lines.contains(&idx);
                         let inherited = r.inherited_from.is_some();
                         let paint = |t: String| {
-                            let mut rt = egui::RichText::new(t);
+                            let mut rt = egui::RichText::new(rtl::t(t));
                             if bad {
                                 rt = rt.color(error_color);
                             } else if inherited {
@@ -551,40 +556,49 @@ impl FieldsEditor {
                             ),
                         };
                         row.col(|ui| {
-                            let resp = ui.label(paint(key));
+                            let resp = ui.label(rtl::v(ui, paint(key)));
                             if let Some(g) = r.inherited_from {
-                                resp.on_hover_text(i18n.t_arg(
+                                resp.on_hover_text(rtl::tip(i18n.t_arg(
                                     "fields-inherited-from",
                                     "game",
                                     g.display_name(),
-                                ));
+                                )));
                             }
                         });
                         row.col(|ui| {
-                            ui.label(paint(Self::mode_label(i18n, r.rule.mode)));
+                            ui.label(rtl::v(ui, paint(Self::mode_label(i18n, r.rule.mode))));
                         });
                         let ignored = r.rule.mode == FieldMode::Ignore || r.rule.is_pattern();
                         row.col(|ui| {
-                            ui.label(paint(if ignored {
-                                dash.into()
-                            } else {
-                                Self::yes_no(i18n, r.rule.non_empty)
-                            }));
-                        });
-                        row.col(|ui| {
-                            ui.label(paint(
-                                r.rule
-                                    .max_chars
-                                    .filter(|_| !ignored)
-                                    .map(|v| v.to_string())
-                                    .unwrap_or_else(|| dash.into()),
+                            ui.label(rtl::v(
+                                ui,
+                                paint(if ignored {
+                                    dash.into()
+                                } else {
+                                    Self::yes_no(i18n, r.rule.non_empty)
+                                }),
                             ));
                         });
                         row.col(|ui| {
-                            ui.label(paint(match (ignored, r.rule.newline) {
-                                (true, _) | (false, None) => dash.into(),
-                                (false, Some(b)) => Self::yes_no(i18n, b),
-                            }));
+                            ui.label(rtl::v(
+                                ui,
+                                paint(
+                                    r.rule
+                                        .max_chars
+                                        .filter(|_| !ignored)
+                                        .map(|v| v.to_string())
+                                        .unwrap_or_else(|| dash.into()),
+                                ),
+                            ));
+                        });
+                        row.col(|ui| {
+                            ui.label(rtl::v(
+                                ui,
+                                paint(match (ignored, r.rule.newline) {
+                                    (true, _) | (false, None) => dash.into(),
+                                    (false, Some(b)) => Self::yes_no(i18n, b),
+                                }),
+                            ));
                         });
                         // The list of a localizable field (C-09), read-only.
                         row.col(|ui| {
@@ -596,20 +610,25 @@ impl FieldsEditor {
                                     .get(&format!("{rec}:{fld}"))
                                     .map(|f| f.list.extension())
                             });
-                            ui.label(paint(list.unwrap_or(dash).to_string()));
+                            ui.label(rtl::v(ui, paint(list.unwrap_or(dash).to_string())));
                         });
                         row.col(|ui| {
-                            ui.label(paint(
-                                r.rule
-                                    .rule
-                                    .as_ref()
-                                    .map(|c| Self::rule_text(i18n, c))
-                                    .unwrap_or_default(),
+                            ui.label(rtl::v(
+                                ui,
+                                paint(
+                                    r.rule
+                                        .rule
+                                        .as_ref()
+                                        .map(|c| Self::rule_text(i18n, c))
+                                        .unwrap_or_default(),
+                                ),
                             ));
                         });
                         row.col(|ui| {
                             // Truncated: egui shows the full comment on hover by itself.
-                            ui.add(egui::Label::new(paint(r.rule.comment.clone())).truncate());
+                            ui.add(
+                                egui::Label::new(rtl::t(paint(r.rule.comment.clone()))).truncate(),
+                            );
                         });
                         if row.response().clicked() {
                             clicked = Some(idx);
@@ -638,13 +657,13 @@ impl FieldsEditor {
                 .map(|c| c.kind().to_string());
             let mut comment = self.rows[i].rule.comment.clone();
             ui.horizontal(|ui| {
-                ui.label(i18n.t("fields-edit-key"));
+                ui.label(rtl::v(ui, i18n.t("fields-edit-key")));
                 for (k, label) in [
                     (KeyKind::Sig, "fields-key-sig"),
                     (KeyKind::Edid, "fields-key-edid"),
                     (KeyKind::Value, "fields-key-value"),
                 ] {
-                    if ui.radio(kind == k, i18n.t(label)).clicked() && kind != k {
+                    if ui.radio(kind == k, rtl::t(i18n.t(label))).clicked() && kind != k {
                         kind = k;
                         changed = true;
                     }
@@ -656,7 +675,7 @@ impl FieldsEditor {
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut self.edit.key)
-                            .hint_text(hint)
+                            .hint_text(rtl::t(hint))
                             .desired_width(140.0),
                     )
                     .changed()
@@ -664,13 +683,13 @@ impl FieldsEditor {
                     changed = true;
                 }
                 ui.add_space(8.0);
-                ui.label(i18n.t("fields-col-mode"));
+                ui.label(rtl::v(ui, i18n.t("fields-col-mode")));
                 egui::ComboBox::from_id_salt("fields_mode")
-                    .selected_text(Self::mode_label(i18n, mode))
+                    .selected_text(rtl::t(Self::mode_label(i18n, mode)))
                     .show_field(ui, |ui| {
                         for m in FieldMode::ALL {
                             if ui
-                                .selectable_label(mode == m, Self::mode_label(i18n, m))
+                                .selectable_label(mode == m, rtl::t(Self::mode_label(i18n, m)))
                                 .clicked()
                                 && mode != m
                             {
@@ -684,13 +703,13 @@ impl FieldsEditor {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(is_sig, |ui| {
                     if ui
-                        .checkbox(&mut non_empty, i18n.t("fields-col-nonempty"))
+                        .checkbox(&mut non_empty, rtl::t(i18n.t("fields-col-nonempty")))
                         .changed()
                     {
                         changed = true;
                     }
                     ui.add_space(8.0);
-                    ui.label(i18n.t("fields-col-max"));
+                    ui.label(rtl::v(ui, i18n.t("fields-col-max")));
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut self.edit.max_chars)
@@ -700,7 +719,7 @@ impl FieldsEditor {
                     {
                         changed = true;
                     }
-                    ui.label(i18n.t("fields-max-bytes"));
+                    ui.label(rtl::v(ui, i18n.t("fields-max-bytes")));
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut self.edit.max_bytes)
@@ -712,13 +731,13 @@ impl FieldsEditor {
                     }
                     ui.add_space(8.0);
                     // Three states: unknown (—), yes, no.
-                    ui.label(i18n.t("fields-col-newline"));
+                    ui.label(rtl::t(i18n.t("fields-col-newline")));
                     let shown = match newline {
                         None => "—".to_string(),
                         Some(b) => Self::yes_no(i18n, b),
                     };
                     egui::ComboBox::from_id_salt("fields-newline")
-                        .selected_text(shown)
+                        .selected_text(rtl::t(shown))
                         .width(70.0)
                         .show_field(ui, |ui| {
                             for (v, label) in [
@@ -726,7 +745,7 @@ impl FieldsEditor {
                                 (Some(true), Self::yes_no(i18n, true)),
                                 (Some(false), Self::yes_no(i18n, false)),
                             ] {
-                                if ui.selectable_label(newline == v, label).clicked()
+                                if ui.selectable_label(newline == v, rtl::t(label)).clicked()
                                     && newline != v
                                 {
                                     newline = v;
@@ -738,12 +757,14 @@ impl FieldsEditor {
             });
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(is_sig, |ui| {
-                    ui.label(i18n.t("fields-col-rule"));
+                    ui.label(rtl::v(ui, i18n.t("fields-col-rule")));
                     let none = i18n.t("fields-rule-none");
                     egui::ComboBox::from_id_salt("fields_rule_kind")
-                        .selected_text(rule_kind.clone().unwrap_or_else(|| none.clone()))
+                        .selected_text(rtl::t(rule_kind.clone().unwrap_or_else(|| none.clone())))
                         .show_field(ui, |ui| {
-                            if ui.selectable_label(rule_kind.is_none(), &none).clicked()
+                            if ui
+                                .selectable_label(rule_kind.is_none(), rtl::t(&none))
+                                .clicked()
                                 && rule_kind.is_some()
                             {
                                 rule_kind = None;
@@ -751,7 +772,7 @@ impl FieldsEditor {
                             }
                             for k in ContextRule::KINDS {
                                 if ui
-                                    .selectable_label(rule_kind.as_deref() == Some(k), k)
+                                    .selectable_label(rule_kind.as_deref() == Some(k), rtl::t(k))
                                     .clicked()
                                     && rule_kind.as_deref() != Some(k)
                                 {
@@ -766,7 +787,7 @@ impl FieldsEditor {
                     );
                     ui.add_enabled_ui(rule_kind.is_some(), |ui| {
                         ui.add_enabled_ui(needs_field, |ui| {
-                            ui.label(i18n.t("fields-rule-field"));
+                            ui.label(rtl::v(ui, i18n.t("fields-rule-field")));
                             if ui
                                 .add(
                                     egui::TextEdit::singleline(&mut self.edit.rule_field)
@@ -778,7 +799,7 @@ impl FieldsEditor {
                                 changed = true;
                             }
                         });
-                        ui.label(i18n.t("fields-rule-value"));
+                        ui.label(rtl::v(ui, i18n.t("fields-rule-value")));
                         if ui
                             .add(
                                 egui::TextEdit::singleline(&mut self.edit.rule_value)
@@ -792,7 +813,7 @@ impl FieldsEditor {
                 });
             });
             ui.horizontal(|ui| {
-                ui.label(i18n.t("fields-col-comment"));
+                ui.label(rtl::v(ui, i18n.t("fields-col-comment")));
                 if ui
                     .add(egui::TextEdit::singleline(&mut comment).desired_width(f32::INFINITY))
                     .changed()
@@ -827,7 +848,7 @@ impl FieldsEditor {
                 self.touch();
             }
         } else {
-            ui.label(egui::RichText::new(i18n.t("fields-select-hint")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, i18n.t("fields-select-hint"))).weak());
             ui.add_space(text_h * 2.0);
         }
 
@@ -835,13 +856,13 @@ impl FieldsEditor {
         ui.add_space(4.0);
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.button(i18n.t("fields-add")).clicked() {
+            if ui.button(rtl::t(i18n.t("fields-add"))).clicked() {
                 self.add_row();
             }
             if ui
                 .add_enabled(
                     self.selected.is_some(),
-                    egui::Button::new(i18n.t("fields-remove")),
+                    egui::Button::new(rtl::t(i18n.t("fields-remove"))),
                 )
                 .clicked()
             {
@@ -849,8 +870,11 @@ impl FieldsEditor {
             }
             let user_exists = self.user_path.as_ref().is_some_and(|p| p.is_file());
             if ui
-                .add_enabled(user_exists, egui::Button::new(i18n.t("fields-restore")))
-                .on_hover_text(i18n.t("fields-restore-hint"))
+                .add_enabled(
+                    user_exists,
+                    egui::Button::new(rtl::t(i18n.t("fields-restore"))),
+                )
+                .on_hover_text(rtl::tip(i18n.t("fields-restore-hint")))
                 .clicked()
             {
                 self.restore();
@@ -862,7 +886,7 @@ impl FieldsEditor {
                     "fields-invalid",
                     &[("line", &first.line.to_string()), ("reason", &reason)],
                 );
-                ui.colored_label(error_color, msg);
+                ui.colored_label(error_color, rtl::v(ui, msg));
             } else if let Some((m, err)) = &self.message {
                 let text = if m.starts_with("fields-") {
                     i18n.t(m)
@@ -870,30 +894,37 @@ impl FieldsEditor {
                     m.clone()
                 };
                 if *err {
-                    ui.colored_label(error_color, text);
+                    ui.colored_label(error_color, rtl::v(ui, text));
                 } else {
-                    ui.colored_label(egui::Color32::from_rgb(60, 160, 80), text);
+                    ui.colored_label(egui::Color32::from_rgb(60, 160, 80), rtl::v(ui, text));
                 }
             } else {
                 let n = self.rows.iter().filter(|r| r.rule.sig.is_some()).count();
                 ui.colored_label(
                     egui::Color32::from_rgb(60, 160, 80),
-                    i18n.t_arg("fields-valid", "count", &n.to_string()),
+                    rtl::v(ui, i18n.t_arg("fields-valid", "count", &n.to_string())),
                 );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .add_enabled(self.can_save(), egui::Button::new(i18n.t("btn-save")))
+                    .add_enabled(
+                        self.can_save(),
+                        egui::Button::new(rtl::t(i18n.t("btn-save"))),
+                    )
                     .clicked()
                 {
                     self.save();
                 }
-                if ui.button(i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(i18n.t("btn-close"))).clicked() {
                     close = true;
                 }
             });
         });
-        ui.label(egui::RichText::new(i18n.t("fields-footer")).weak().small());
+        ui.label(
+            egui::RichText::new(rtl::v(ui, i18n.t("fields-footer")))
+                .weak()
+                .small(),
+        );
         close
     }
 

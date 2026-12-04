@@ -17,6 +17,7 @@
 
 use super::app::{XimodApp, read_geometry};
 use crate::ui::keys::TakeCmd as _;
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use crate::ui::toasts::ToastLevel;
 use eframe::egui::{self, RichText};
@@ -1248,7 +1249,7 @@ fn render_header(
         // Row 1: source + languages.
         ui.horizontal(|ui| {
             // (no `if … && let`: let chains need Rust 1.88, rust-version is 1.85)
-            if ui.button(i18n.t("ftr-open-folder")).clicked()
+            if ui.button(rtl::t(i18n.t("ftr-open-folder"))).clicked()
                 && let Some(path) = rfd::FileDialog::new().pick_folder()
             {
                 if st.dirty {
@@ -1257,7 +1258,7 @@ fn render_header(
                     st.load_root(path, i18n);
                 }
             }
-            if ui.button(i18n.t("ftr-open-archive")).clicked()
+            if ui.button(rtl::t(i18n.t("ftr-open-archive"))).clicked()
                 && let Some(path) = rfd::FileDialog::new()
                     .add_filter(i18n.t("filter-archive"), &["zip", "7z"])
                     .pick_file()
@@ -1271,10 +1272,14 @@ fn render_header(
             ui.separator();
             match &st.root {
                 Some(r) => {
-                    ui.label(RichText::new(r.display().to_string()).monospace().small());
+                    ui.label(
+                        RichText::new(rtl::v(ui, r.display().to_string()))
+                            .monospace()
+                            .small(),
+                    );
                 }
                 None => {
-                    ui.label(RichText::new(i18n.t("ftr-no-fomod")).weak());
+                    ui.label(RichText::new(rtl::v(ui, i18n.t("ftr-no-fomod"))).weak());
                 }
             }
             if let Some(src) = &st.sources {
@@ -1285,24 +1290,28 @@ fn render_header(
                     .map(|f| f.encoding.label())
                     .unwrap_or("");
                 if !enc.is_empty() {
-                    ui.label(RichText::new(enc).small().weak())
-                        .on_hover_text(i18n.t("ftr-encoding"));
+                    ui.label(RichText::new(rtl::v(ui, enc)).small().weak())
+                        .on_hover_text(rtl::tip(i18n.t("ftr-encoding")));
                 }
             }
         });
         ui.add_space(2.0);
         ui.horizontal(|ui| {
-            ui.label(i18n.t("ftr-source-lang"));
+            ui.label(rtl::v(ui, i18n.t("ftr-source-lang")));
             let loaded = st.doc.is_some();
             lang_combo(ui, "ftr_src", &mut st.source_lang, locales, i18n, !loaded);
             ui.label(crate::icons::ARROW_RIGHT);
-            ui.label(i18n.t("ftr-target-lang"));
+            ui.label(rtl::v(ui, i18n.t("ftr-target-lang")));
             lang_combo(ui, "ftr_tgt", &mut st.target_lang, locales, i18n, !loaded);
             if loaded {
-                ui.label(RichText::new(i18n.t("ftr-lang-locked")).small().weak());
+                ui.label(
+                    RichText::new(rtl::v(ui, i18n.t("ftr-lang-locked")))
+                        .small()
+                        .weak(),
+                );
             }
             ui.separator();
-            ui.label(i18n.t("ftr-translator"));
+            ui.label(rtl::v(ui, i18n.t("ftr-translator")));
             if ui
                 .add(egui::TextEdit::singleline(&mut st.translator).desired_width(160.0))
                 .changed()
@@ -1315,42 +1324,42 @@ fn render_header(
         ui.horizontal(|ui| {
             let loaded = st.doc.is_some();
             if ui
-                .add_enabled(loaded, egui::Button::new(i18n.t("ftr-save")))
-                .on_hover_text(crate::ui::app::cmd_text(
+                .add_enabled(loaded, egui::Button::new(rtl::t(i18n.t("ftr-save"))))
+                .on_hover_text(rtl::tip(crate::ui::app::cmd_text(
                     ui.ctx(),
                     crate::shortcuts::Cmd::FomodSave,
                     i18n,
-                ))
+                )))
                 .clicked()
             {
                 st.save(i18n);
             }
             ui.add_enabled_ui(loaded, |ui| {
                 egui::ComboBox::from_id_salt("ftr_export_mode")
-                    .selected_text(match st.export_mode {
+                    .selected_text(rtl::t(match st.export_mode {
                         ExportMode::Sibling => i18n.t("ftr-export-sibling"),
                         ExportMode::InPlace => i18n.t("ftr-export-inplace"),
                         ExportMode::Package => i18n.t("ftr-export-package"),
-                    })
+                    }))
                     .show_field(ui, |ui| {
                         ui.selectable_value(
                             &mut st.export_mode,
                             ExportMode::Sibling,
-                            i18n.t("ftr-export-sibling"),
+                            rtl::t(i18n.t("ftr-export-sibling")),
                         )
-                        .on_hover_text(i18n.t("ftr-export-sibling-hint"));
+                        .on_hover_text(rtl::tip(i18n.t("ftr-export-sibling-hint")));
                         ui.selectable_value(
                             &mut st.export_mode,
                             ExportMode::InPlace,
-                            i18n.t("ftr-export-inplace"),
+                            rtl::t(i18n.t("ftr-export-inplace")),
                         )
-                        .on_hover_text(i18n.t("ftr-export-inplace-hint"));
+                        .on_hover_text(rtl::tip(i18n.t("ftr-export-inplace-hint")));
                         ui.selectable_value(
                             &mut st.export_mode,
                             ExportMode::Package,
-                            i18n.t("ftr-export-package"),
+                            rtl::t(i18n.t("ftr-export-package")),
                         )
-                        .on_hover_text(i18n.t("ftr-export-package-hint"));
+                        .on_hover_text(rtl::tip(i18n.t("ftr-export-package-hint")));
                     });
                 if st.export_mode == ExportMode::Package {
                     ui.checkbox(&mut st.package_7z, "7z");
@@ -1362,16 +1371,19 @@ fn render_header(
                     };
                     ui.add_enabled(
                         !st.partial,
-                        egui::Checkbox::new(&mut st.package_full, i18n.t("ftr-package-full")),
+                        egui::Checkbox::new(
+                            &mut st.package_full,
+                            rtl::t(i18n.t("ftr-package-full")),
+                        ),
                     )
-                    .on_hover_text(full_hint);
-                    ui.label(i18n.t("ftr-package-name-template"));
+                    .on_hover_text(rtl::tip(full_hint));
+                    ui.label(rtl::v(ui, i18n.t("ftr-package-name-template")));
                     ui.add(egui::TextEdit::singleline(&mut st.name_template).desired_width(140.0))
                         .on_hover_text("{name} {version} {LANG} {lang} {lang3} {langname}");
                 }
             });
             if ui
-                .add_enabled(loaded, egui::Button::new(i18n.t("ftr-export")))
+                .add_enabled(loaded, egui::Button::new(rtl::t(i18n.t("ftr-export"))))
                 .clicked()
             {
                 st.export(i18n);
@@ -1379,14 +1391,14 @@ fn render_header(
             if let Some(doc) = st.doc.as_mut() {
                 ui.checkbox(
                     &mut doc.export.force_explicit_order,
-                    i18n.t("ftr-force-explicit-order"),
+                    rtl::t(i18n.t("ftr-force-explicit-order")),
                 )
-                .on_hover_text(i18n.t("ftr-warn-order"));
+                .on_hover_text(rtl::tip(i18n.t("ftr-warn-order")));
             }
             ui.separator();
             if ui
-                .add_enabled(loaded, egui::Button::new(i18n.t("ftr-update")))
-                .on_hover_text(i18n.t("ftr-update-hint"))
+                .add_enabled(loaded, egui::Button::new(rtl::t(i18n.t("ftr-update"))))
+                .on_hover_text(rtl::tip(i18n.t("ftr-update-hint")))
                 .clicked()
             {
                 st.update_from_folder(i18n);
@@ -1394,7 +1406,7 @@ fn render_header(
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(label) = job {
                     ui.add(egui::Spinner::new().size(14.0));
-                    ui.label(RichText::new(label).small());
+                    ui.label(RichText::new(rtl::v(ui, label)).small());
                     ui.separator();
                 }
                 if let Some(doc) = &st.doc {
@@ -1412,7 +1424,7 @@ fn render_header(
                         ui.label(
                             RichText::new(crate::icons::DOT).color(ui.visuals().warn_fg_color),
                         )
-                        .on_hover_text(i18n.t("statusbar-modified"));
+                        .on_hover_text(rtl::tip(i18n.t("statusbar-modified")));
                     }
                     // The bar only takes the room left by the buttons on its
                     // left, so it never overlaps them in a narrow window; it
@@ -1425,8 +1437,11 @@ fn render_header(
                                 .text(text),
                         );
                     } else if avail >= 60.0 {
-                        ui.label(RichText::new(format!("{} / {}", s.translated, s.total)).small())
-                            .on_hover_text(text);
+                        ui.label(
+                            RichText::new(rtl::v(ui, format!("{} / {}", s.translated, s.total)))
+                                .small(),
+                        )
+                        .on_hover_text(rtl::tip(text));
                     }
                 }
             });
@@ -1441,33 +1456,45 @@ fn render_header(
                 (RowFilter::Issues, "ftr-filter-issues"),
                 (RowFilter::Locked, "ftr-filter-locked"),
             ] {
-                ui.selectable_value(&mut st.filter, f, i18n.t(key));
+                ui.selectable_value(&mut st.filter, f, rtl::t(i18n.t(key)));
             }
             ui.separator();
-            ui.toggle_value(&mut st.uniques, i18n.t("ftr-uniques"))
-                .on_hover_text(i18n.t("ftr-uniques-hint"));
+            ui.toggle_value(&mut st.uniques, rtl::t(i18n.t("ftr-uniques")))
+                .on_hover_text(rtl::tip(i18n.t("ftr-uniques-hint")));
             ui.separator();
             egui::ComboBox::from_id_salt("ftr_kind")
-                .selected_text(match st.kind {
+                .selected_text(rtl::t(match st.kind {
                     KindFilter::All => i18n.t("ftr-type-all"),
                     KindFilter::Names => i18n.t("ftr-type-names"),
                     KindFilter::Descriptions => i18n.t("ftr-type-descriptions"),
                     KindFilter::Meta => i18n.t("ftr-type-meta"),
-                })
+                }))
                 .show_field(ui, |ui| {
-                    ui.selectable_value(&mut st.kind, KindFilter::All, i18n.t("ftr-type-all"));
-                    ui.selectable_value(&mut st.kind, KindFilter::Names, i18n.t("ftr-type-names"));
+                    ui.selectable_value(
+                        &mut st.kind,
+                        KindFilter::All,
+                        rtl::t(i18n.t("ftr-type-all")),
+                    );
+                    ui.selectable_value(
+                        &mut st.kind,
+                        KindFilter::Names,
+                        rtl::t(i18n.t("ftr-type-names")),
+                    );
                     ui.selectable_value(
                         &mut st.kind,
                         KindFilter::Descriptions,
-                        i18n.t("ftr-type-descriptions"),
+                        rtl::t(i18n.t("ftr-type-descriptions")),
                     );
-                    ui.selectable_value(&mut st.kind, KindFilter::Meta, i18n.t("ftr-type-meta"));
+                    ui.selectable_value(
+                        &mut st.kind,
+                        KindFilter::Meta,
+                        rtl::t(i18n.t("ftr-type-meta")),
+                    );
                 });
             ui.separator();
             ui.add(
                 egui::TextEdit::singleline(&mut st.search)
-                    .hint_text(i18n.t("ftr-search-hint"))
+                    .hint_text(rtl::t(i18n.t("ftr-search-hint")))
                     .desired_width(220.0),
             );
             if !st.search.is_empty() && ui.small_button(crate::icons::X).clicked() {
@@ -1477,19 +1504,22 @@ fn render_header(
             if ui
                 .add_enabled(
                     st.doc.is_some(),
-                    egui::Button::new(i18n.t("ftr-next-untranslated")),
+                    egui::Button::new(rtl::t(i18n.t("ftr-next-untranslated"))),
                 )
-                .on_hover_text(crate::ui::app::cmd_text(
+                .on_hover_text(rtl::tip(crate::ui::app::cmd_text(
                     ui.ctx(),
                     crate::shortcuts::Cmd::FomodNext,
                     i18n,
-                ))
+                )))
                 .clicked()
             {
                 st.refresh_visible();
                 st.next_untranslated();
             }
-            ui.checkbox(&mut st.show_whitespace, i18n.t("ftr-show-whitespace"));
+            ui.checkbox(
+                &mut st.show_whitespace,
+                rtl::t(i18n.t("ftr-show-whitespace")),
+            );
         });
         ui.add_space(2.0);
         // Row 4: productivity tools (memory, glossary, CSV).
@@ -1499,9 +1529,9 @@ fn render_header(
             if ui
                 .add_enabled(
                     loaded && tm_count > 0,
-                    egui::Button::new(i18n.t("ftr-apply-memory")),
+                    egui::Button::new(rtl::t(i18n.t("ftr-apply-memory"))),
                 )
-                .on_hover_text(i18n.t_num("ftr-memory-size", tm_count as i64))
+                .on_hover_text(rtl::tip(i18n.t_num("ftr-memory-size", tm_count as i64)))
                 .clicked()
             {
                 st.apply_memory(i18n);
@@ -1509,22 +1539,22 @@ fn render_header(
             if ui
                 .add_enabled(
                     loaded && st.cursor.is_some(),
-                    egui::Button::new(i18n.t("ftr-propagate")),
+                    egui::Button::new(rtl::t(i18n.t("ftr-propagate"))),
                 )
-                .on_hover_text(i18n.t("ftr-propagate-hint"))
+                .on_hover_text(rtl::tip(i18n.t("ftr-propagate-hint")))
                 .clicked()
             {
                 st.propagate_current(i18n);
             }
             ui.separator();
             if ui
-                .add_enabled(loaded, egui::Button::new(i18n.t("ftr-csv-export")))
+                .add_enabled(loaded, egui::Button::new(rtl::t(i18n.t("ftr-csv-export"))))
                 .clicked()
             {
                 st.export_csv(i18n);
             }
             if ui
-                .add_enabled(loaded, egui::Button::new(i18n.t("ftr-csv-import")))
+                .add_enabled(loaded, egui::Button::new(rtl::t(i18n.t("ftr-csv-import"))))
                 .clicked()
             {
                 st.import_csv(i18n);
@@ -1534,20 +1564,24 @@ fn render_header(
             // (kept from the first M-02): copy the visible sources, paste
             // the answer.
             if ui
-                .add_enabled(loaded, egui::Button::new(i18n.t("fomod-copy-list")))
-                .on_hover_text(i18n.t("fomod-copy-list-tip"))
+                .add_enabled(loaded, egui::Button::new(rtl::t(i18n.t("fomod-copy-list"))))
+                .on_hover_text(rtl::tip(i18n.t("fomod-copy-list-tip")))
                 .clicked()
             {
                 let text = st.numbered_sources();
-                ui.ctx().copy_text(text);
+                ui.ctx()
+                    .copy_text(crate::i18n::strip_isolates(&text).into_owned());
                 st.set_message(
                     ToastLevel::Info,
                     i18n.t_num("fomod-copied", st.visible.len() as i64),
                 );
             }
             if ui
-                .add_enabled(loaded, egui::Button::new(i18n.t("fomod-paste-list")))
-                .on_hover_text(i18n.t("fomod-paste-list-tip"))
+                .add_enabled(
+                    loaded,
+                    egui::Button::new(rtl::t(i18n.t("fomod-paste-list"))),
+                )
+                .on_hover_text(rtl::tip(i18n.t("fomod-paste-list-tip")))
                 .clicked()
             {
                 st.paste_open = !st.paste_open;
@@ -1555,7 +1589,11 @@ fn render_header(
             ui.separator();
             ui.toggle_value(
                 &mut st.show_glossary,
-                format!("{} ({})", i18n.t("ftr-glossary"), st.glossary.terms.len()),
+                rtl::t(format!(
+                    "{} ({})",
+                    i18n.t("ftr-glossary"),
+                    st.glossary.terms.len()
+                )),
             );
             if let Some(r) = &st.last_report {
                 ui.separator();
@@ -1566,9 +1604,12 @@ fn render_header(
                 args.set("removed", r.removed as i64);
                 args.set("unchanged", r.unchanged as i64);
                 ui.label(
-                    RichText::new(i18n.t_with_args("ftr-update-report", Some(&args)))
-                        .small()
-                        .weak(),
+                    RichText::new(rtl::v(
+                        ui,
+                        i18n.t_with_args("ftr-update-report", Some(&args)),
+                    ))
+                    .small()
+                    .weak(),
                 );
             }
         });
@@ -1576,14 +1617,18 @@ fn render_header(
             render_glossary(ui, st, i18n);
         }
         if st.paste_open {
-            ui.label(RichText::new(i18n.t("fomod-paste-hint")).small().weak());
+            ui.label(
+                RichText::new(rtl::v(ui, i18n.t("fomod-paste-hint")))
+                    .small()
+                    .weak(),
+            );
             ui.add(
                 egui::TextEdit::multiline(&mut st.paste_buf)
                     .desired_rows(4)
                     .desired_width(f32::INFINITY),
             );
             ui.horizontal(|ui| {
-                if ui.button(i18n.t("fomod-paste-apply")).clicked() {
+                if ui.button(rtl::t(i18n.t("fomod-paste-apply"))).clicked() {
                     let n = st.apply_numbered(&st.paste_buf.clone());
                     st.set_message(
                         ToastLevel::Success,
@@ -1594,10 +1639,10 @@ fn render_header(
                         st.paste_buf.clear();
                     }
                 }
-                if ui.button(i18n.t("btn-clear")).clicked() {
+                if ui.button(rtl::t(i18n.t("btn-clear"))).clicked() {
                     st.paste_buf.clear();
                 }
-                if ui.button(i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(i18n.t("btn-close"))).clicked() {
                     st.paste_open = false;
                 }
             });
@@ -1608,9 +1653,10 @@ fn render_header(
         if let Some(pending) = st.pending_load.clone() {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(i18n.t("ftr-discard-question")).color(ui.visuals().warn_fg_color),
+                    RichText::new(rtl::v(ui, i18n.t("ftr-discard-question")))
+                        .color(ui.visuals().warn_fg_color),
                 );
-                if ui.button(i18n.t("ftr-discard-yes")).clicked() {
+                if ui.button(rtl::t(i18n.t("ftr-discard-yes"))).clicked() {
                     st.pending_load = None;
                     st.dirty = false;
                     match pending {
@@ -1618,7 +1664,7 @@ fn render_header(
                         PendingLoad::Archive(p) => st.archive_request = Some(p),
                     }
                 }
-                if ui.button(i18n.t("btn-cancel")).clicked() {
+                if ui.button(rtl::t(i18n.t("btn-cancel"))).clicked() {
                     st.pending_load = None;
                 }
             });
@@ -1626,18 +1672,19 @@ fn render_header(
         if st.close_requested {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(i18n.t("ftr-unsaved-close")).color(ui.visuals().warn_fg_color),
+                    RichText::new(rtl::v(ui, i18n.t("ftr-unsaved-close")))
+                        .color(ui.visuals().warn_fg_color),
                 );
-                if ui.button(i18n.t("ftr-save")).clicked() && st.save(i18n) {
+                if ui.button(rtl::t(i18n.t("ftr-save"))).clicked() && st.save(i18n) {
                     st.close_requested = false;
                     st.close_now = true;
                 }
-                if ui.button(i18n.t("ftr-discard-yes")).clicked() {
+                if ui.button(rtl::t(i18n.t("ftr-discard-yes"))).clicked() {
                     st.dirty = false;
                     st.close_requested = false;
                     st.close_now = true;
                 }
-                if ui.button(i18n.t("btn-cancel")).clicked() {
+                if ui.button(rtl::t(i18n.t("btn-cancel"))).clicked() {
                     st.close_requested = false;
                 }
             });
@@ -1655,12 +1702,12 @@ fn lang_combo(
 ) {
     ui.add_enabled_ui(enabled, |ui| {
         egui::ComboBox::from_id_salt(id)
-            .selected_text(format!("{} ({})", i18n.display_name(value), value))
+            .selected_text(rtl::t(format!("{} ({})", i18n.display_name(value), value)))
             .width(200.0)
             .show_field(ui, |ui| {
                 for code in locales {
                     let label = format!("{} ({})", i18n.display_name(code), code);
-                    ui.selectable_value(value, code.clone(), label);
+                    ui.selectable_value(value, code.clone(), rtl::t(label));
                 }
             });
     });
@@ -1676,10 +1723,10 @@ fn render_glossary(ui: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
             .num_columns(5)
             .striped(true)
             .show(ui, |ui| {
-                ui.label(RichText::new(i18n.t("ftr-glossary-source")).strong());
-                ui.label(RichText::new(i18n.t("ftr-glossary-target")).strong());
-                ui.label(RichText::new(i18n.t("ftr-glossary-case")).strong());
-                ui.label(RichText::new(i18n.t("ftr-glossary-dnt")).strong());
+                ui.label(RichText::new(rtl::v(ui, i18n.t("ftr-glossary-source"))).strong());
+                ui.label(RichText::new(rtl::v(ui, i18n.t("ftr-glossary-target"))).strong());
+                ui.label(RichText::new(rtl::v(ui, i18n.t("ftr-glossary-case"))).strong());
+                ui.label(RichText::new(rtl::v(ui, i18n.t("ftr-glossary-dnt"))).strong());
                 ui.label("");
                 ui.end_row();
                 for (i, term) in st.glossary.terms.iter_mut().enumerate() {
@@ -1701,7 +1748,7 @@ fn render_glossary(ui: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
                 }
             });
         if ui
-            .button(format!("{} {}", "+", i18n.t("ftr-glossary-add")))
+            .button(rtl::t(format!("{} {}", "+", i18n.t("ftr-glossary-add"))))
             .clicked()
         {
             st.glossary.terms.push(GlossaryTerm::default());
@@ -1733,7 +1780,7 @@ fn render_detail(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
         .show(root, |ui| {
             ui.add_space(4.0);
             let Some(idx) = st.cursor else {
-                ui.label(RichText::new(i18n.t("ftr-select-row")).weak());
+                ui.label(RichText::new(rtl::v(ui, i18n.t("ftr-select-row"))).weak());
                 return;
             };
             let Some(doc) = st.doc.as_mut() else { return };
@@ -1746,37 +1793,42 @@ fn render_detail(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
             let mut changed = false;
             let mut online = false;
             ui.horizontal(|ui| {
-                ui.label(RichText::new(i18n.t(field_key(unit.field))).strong());
+                ui.label(RichText::new(rtl::v(ui, i18n.t(field_key(unit.field)))).strong());
                 if !unit.context.is_empty() {
-                    ui.label(RichText::new(&unit.context).weak());
+                    ui.label(RichText::new(rtl::v(ui, &unit.context)).weak());
                 }
-                ui.label(RichText::new(&unit.key).monospace().small().weak());
+                ui.label(
+                    RichText::new(rtl::v(ui, &unit.key))
+                        .monospace()
+                        .small()
+                        .weak(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .checkbox(&mut unit.locked, i18n.t("ftr-lock"))
-                        .on_hover_text(i18n.t("ftr-lock-hint"))
+                        .checkbox(&mut unit.locked, rtl::t(i18n.t("ftr-lock")))
+                        .on_hover_text(rtl::tip(i18n.t("ftr-lock-hint")))
                         .changed()
                     {
                         changed = true;
                     }
-                    if ui.button(i18n.t("ftr-copy-source")).clicked() {
+                    if ui.button(rtl::t(i18n.t("ftr-copy-source"))).clicked() {
                         unit.target = unit.source.clone();
                         unit.status = TStatus::Translated;
                         changed = true;
                     }
                     if ui
-                        .button(i18n.t("ftr-online"))
-                        .on_hover_text(crate::ui::app::with_keys_of(
+                        .button(rtl::t(i18n.t("ftr-online")))
+                        .on_hover_text(rtl::tip(crate::ui::app::with_keys_of(
                             ui.ctx(),
                             i18n,
                             i18n.t("ftr-online-hint"),
                             true,
-                        ))
+                        )))
                         .clicked()
                     {
                         online = true;
                     }
-                    if ui.button(i18n.t("ftr-clear-target")).clicked() {
+                    if ui.button(rtl::t(i18n.t("ftr-clear-target"))).clicked() {
                         unit.target.clear();
                         unit.status = TStatus::Untranslated;
                         changed = true;
@@ -1785,7 +1837,11 @@ fn render_detail(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
             });
             let avail = ui.available_height() - 30.0;
             ui.columns(2, |cols| {
-                cols[0].label(RichText::new(i18n.t("ftr-col-source")).small().weak());
+                cols[0].label(
+                    RichText::new(rtl::t(i18n.t("ftr-col-source")))
+                        .small()
+                        .weak(),
+                );
                 let src = if show_ws {
                     mark_whitespace(&unit.source)
                 } else {
@@ -1803,7 +1859,11 @@ fn render_detail(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
                                 .interactive(false),
                         );
                     });
-                cols[1].label(RichText::new(i18n.t("ftr-col-target")).small().weak());
+                cols[1].label(
+                    RichText::new(rtl::t(i18n.t("ftr-col-target")))
+                        .small()
+                        .weak(),
+                );
                 let editable = !unit.locked;
                 egui::ScrollArea::vertical()
                     .id_salt("ftr_tgt_scroll")
@@ -1828,12 +1888,15 @@ fn render_detail(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
             if let Some(sug) = suggestion.filter(|s| s != &unit.target && !unit.locked) {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(i18n.t("ftr-memory-suggestion"))
+                        RichText::new(rtl::v(ui, i18n.t("ftr-memory-suggestion")))
                             .small()
                             .weak(),
                     );
-                    ui.add(egui::Label::new(RichText::new(&sug).small()).truncate());
-                    if ui.small_button(i18n.t("ftr-use-suggestion")).clicked() {
+                    ui.add(egui::Label::new(RichText::new(rtl::v(ui, &sug)).small()).truncate());
+                    if ui
+                        .small_button(rtl::t(i18n.t("ftr-use-suggestion")))
+                        .clicked()
+                    {
                         unit.target = sug.clone();
                         unit.status = TStatus::Auto;
                         changed = true;
@@ -1842,10 +1905,13 @@ fn render_detail(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
             }
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new(format!(
-                        "{} / {}",
-                        unit.source.chars().count(),
-                        unit.target.chars().count()
+                    RichText::new(rtl::v(
+                        ui,
+                        format!(
+                            "{} / {}",
+                            unit.source.chars().count(),
+                            unit.target.chars().count()
+                        ),
                     ))
                     .small()
                     .weak(),
@@ -1857,16 +1923,15 @@ fn render_detail(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &cra
                         ui.visuals().warn_fg_color
                     };
                     ui.label(
-                        RichText::new(format!(
-                            "{} {}",
-                            crate::icons::WARNING,
-                            issue_text(i18n, issue)
+                        RichText::new(rtl::v(
+                            ui,
+                            format!("{} {}", crate::icons::WARNING, issue_text(i18n, issue)),
                         ))
                         .small()
                         .color(color),
                     );
                 }
-                ui.label(RichText::new(i18n.t("ftr-note")).small().weak());
+                ui.label(RichText::new(rtl::v(ui, i18n.t("ftr-note"))).small().weak());
                 if ui
                     .add(egui::TextEdit::singleline(&mut unit.note).desired_width(200.0))
                     .changed()
@@ -1898,7 +1963,7 @@ fn render_table(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &crat
         if st.doc.is_none() {
             ui.add_space(24.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(i18n.t("ftr-empty-hint")).weak());
+                ui.label(RichText::new(rtl::v(ui, i18n.t("ftr-empty-hint"))).weak());
             });
             return;
         }
@@ -1956,22 +2021,22 @@ fn render_table(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &crat
         table
             .header(row_h, |mut h| {
                 h.col(|ui| {
-                    ui.label(RichText::new(&col_num).strong());
+                    ui.label(RichText::new(rtl::v(ui, &col_num)).strong());
                 });
                 h.col(|ui| {
-                    ui.label(RichText::new(&col_status).strong());
+                    ui.label(RichText::new(rtl::v(ui, &col_status)).strong());
                 });
                 h.col(|ui| {
-                    ui.label(RichText::new(&col_context).strong());
+                    ui.label(RichText::new(rtl::v(ui, &col_context)).strong());
                 });
                 h.col(|ui| {
-                    ui.label(RichText::new(&col_source).strong());
+                    ui.label(RichText::new(rtl::v(ui, &col_source)).strong());
                 });
                 h.col(|ui| {
-                    ui.label(RichText::new(&col_target).strong());
+                    ui.label(RichText::new(rtl::v(ui, &col_target)).strong());
                 });
                 h.col(|ui| {
-                    ui.label(RichText::new(&col_issues).strong());
+                    ui.label(RichText::new(rtl::v(ui, &col_issues)).strong());
                 });
             })
             .body(|body| {
@@ -1980,7 +2045,7 @@ fn render_table(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &crat
                         row.col(|_| {});
                         row.col(|_| {});
                         row.col(|ui| {
-                            ui.label(RichText::new(&empty).weak());
+                            ui.label(RichText::new(rtl::v(ui, &empty)).weak());
                         });
                         row.col(|_| {});
                         row.col(|_| {});
@@ -2002,20 +2067,24 @@ fn render_table(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &crat
                         |ui: &mut egui::Ui| ui.style_mut().interaction.selectable_labels = false;
                     row.col(|ui| {
                         plain(ui);
-                        ui.label(RichText::new((idx + 1).to_string()).weak());
+                        ui.label(RichText::new(rtl::v(ui, (idx + 1).to_string())).weak());
                         if let Some(&n) = dup_count.get(&idx).filter(|&&n| n > 1) {
                             ui.label(
-                                RichText::new(i18n.t_num("strings-dup-badge", n as i64))
-                                    .small()
-                                    .weak(),
+                                RichText::new(rtl::v(
+                                    ui,
+                                    i18n.t_num("strings-dup-badge", n as i64),
+                                ))
+                                .small()
+                                .weak(),
                             )
-                            .on_hover_text(i18n.t_num("ftr-uniques-group", n as i64));
+                            .on_hover_text(rtl::tip(i18n.t_num("ftr-uniques-group", n as i64)));
                         }
                     });
                     row.col(|ui| {
                         plain(ui);
                         let (glyph, key) = status_glyph(unit);
-                        ui.label(glyph).on_hover_text(i18n.t(key));
+                        ui.label(rtl::v(ui, glyph))
+                            .on_hover_text(rtl::tip(i18n.t(key)));
                     });
                     row.col(|ui| {
                         plain(ui);
@@ -2024,7 +2093,9 @@ fn render_table(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &crat
                         } else {
                             unit.context.clone()
                         };
-                        ui.add(egui::Label::new(RichText::new(ctx_text).weak()).truncate());
+                        ui.add(
+                            egui::Label::new(RichText::new(rtl::v(ui, ctx_text)).weak()).truncate(),
+                        );
                     });
                     row.col(|ui| {
                         plain(ui);
@@ -2036,11 +2107,14 @@ fn render_table(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &crat
                         };
                         let more = unit.source.lines().count() > 1;
                         ui.add(
-                            egui::Label::new(if more {
-                                i18n.t_arg("text-cut", "text", &one_line)
-                            } else {
-                                one_line
-                            })
+                            egui::Label::new(rtl::v(
+                                ui,
+                                if more {
+                                    i18n.t_arg("text-cut", "text", &one_line)
+                                } else {
+                                    one_line
+                                },
+                            ))
                             .truncate(),
                         );
                     });
@@ -2057,18 +2131,21 @@ fn render_table(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &crat
                             };
                             if text.is_empty() {
                                 ui.label(
-                                    RichText::new(unit.source.lines().next().unwrap_or(""))
-                                        .weak()
-                                        .italics(),
+                                    RichText::new(rtl::v(
+                                        ui,
+                                        unit.source.lines().next().unwrap_or(""),
+                                    ))
+                                    .weak()
+                                    .italics(),
                                 );
                             } else {
-                                ui.add(egui::Label::new(text).truncate());
+                                ui.add(egui::Label::new(rtl::v(ui, text)).truncate());
                             }
                         } else {
                             let resp = ui.add(
                                 egui::TextEdit::singleline(&mut unit.target)
                                     .desired_width(f32::INFINITY)
-                                    .hint_text(unit.source.as_str()),
+                                    .hint_text(rtl::t(unit.source.as_str())),
                             );
                             if resp.gained_focus() {
                                 new_cursor = Some(idx);
@@ -2095,7 +2172,7 @@ fn render_table(root: &mut egui::Ui, st: &mut FomodTranslationState, i18n: &crat
                             let tip: Vec<String> =
                                 list.iter().map(|i| issue_text(i18n, i)).collect();
                             ui.label(RichText::new(crate::icons::WARNING).color(color))
-                                .on_hover_text(tip.join("\n"));
+                                .on_hover_text(rtl::tip(tip.join("\n")));
                         }
                     });
                     if row.response().clicked() {

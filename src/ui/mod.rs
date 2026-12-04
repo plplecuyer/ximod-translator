@@ -19,6 +19,7 @@ pub mod menus;
 pub mod package_window;
 pub mod quality_window;
 pub mod replace_window;
+pub mod rtl;
 pub mod special;
 pub mod theme;
 pub mod toasts;

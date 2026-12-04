@@ -3,6 +3,7 @@
 //! background, the dialogue map rebuilt when the document changes, the
 //! Dialogues window (F10) and the Dialogue tab of the edit window.
 
+use crate::ui::rtl;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -434,14 +435,14 @@ impl XimodApp {
                     action = crate::ui::dialog_window::body(ui, &mut self.dialogs, &feed);
                 }
                 Some(_) => {
-                    ui.label(self.i18n.t("dialog-none"));
+                    ui.label(rtl::v(ui, self.i18n.t("dialog-none")));
                     if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                         close = true;
                     }
                 }
                 None => {
                     if self.dialog_family().is_none() {
-                        ui.label(self.i18n.t("dialog-none"));
+                        ui.label(rtl::v(ui, self.i18n.t("dialog-none")));
                     } else {
                         let p = self
                             .dialogs
@@ -449,7 +450,7 @@ impl XimodApp {
                             .as_ref()
                             .map(|j| j.progress)
                             .unwrap_or(0.0);
-                        ui.label(self.dialog_progress_text().unwrap_or_default());
+                        ui.label(rtl::v(ui, self.dialog_progress_text().unwrap_or_default()));
                         ui.add(egui::ProgressBar::new(p).animate(true));
                     }
                     if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -499,7 +500,7 @@ impl XimodApp {
                 self.filter_speaker = Some(key);
             }
             DialogAction::Copy(text) => {
-                ctx.copy_text(text);
+                ctx.copy_text(crate::i18n::strip_isolates(&text).into_owned());
             }
             DialogAction::RefreshVoices => {
                 self.voices_refresh();
@@ -513,7 +514,7 @@ impl XimodApp {
                 {
                     let lines = map.unvoiced_list(&doc.tm.entries, &self.i18n);
                     let n = lines.len();
-                    ctx.copy_text(lines.join("\n"));
+                    ctx.copy_text(crate::i18n::strip_isolates(&lines.join("\n")).into_owned());
                     self.dialogs.message =
                         Some(self.i18n.t_arg("dialog-copied", "n", &n.to_string()));
                 }
@@ -715,10 +716,16 @@ impl XimodApp {
         let ctx = ui.ctx().clone();
         let Some(map) = self.dialog_map(&ctx) else {
             if self.dialog_family().is_none() {
-                ui.label(egui::RichText::new(self.i18n.t("dialog-tab-not-dialogue")).weak());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, self.i18n.t("dialog-tab-not-dialogue"))).weak(),
+                );
             } else {
                 ui.label(
-                    egui::RichText::new(self.dialog_progress_text().unwrap_or_default()).weak(),
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        self.dialog_progress_text().unwrap_or_default(),
+                    ))
+                    .weak(),
                 );
             }
             return None;
@@ -729,10 +736,10 @@ impl XimodApp {
             // A topic or a quest line.
             if let Some(&n) = map.line_node.get(&line) {
                 let node = &map.nodes[n];
-                ui.label(egui::RichText::new(&node.label).strong());
-                ui.label(egui::RichText::new(&node.extra).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, &node.label)).strong());
+                ui.label(egui::RichText::new(rtl::v(ui, &node.extra)).weak());
             } else {
-                ui.label(egui::RichText::new(i18n.t("dialog-tab-not-dialogue")).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, i18n.t("dialog-tab-not-dialogue"))).weak());
             }
             return None;
         };
@@ -770,7 +777,7 @@ impl XimodApp {
         if !emotion.is_empty() {
             head = self.i18n.dot(&head, &emotion);
         }
-        ui.add(egui::Label::new(egui::RichText::new(head).strong().small()).wrap());
+        ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, head)).strong().small()).wrap());
         // The player's words.
         let prompt_line = map
             .line("INFO", "RNAM", info, 1)
@@ -789,7 +796,7 @@ impl XimodApp {
                     i18n.t_arg("text-quoted", "text", &e.trans)
                 )
             };
-            ui.add(egui::Label::new(egui::RichText::new(t).small()).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, t)).small()).wrap());
         }
         // Before / after.
         let neighbour = |dir: i32| -> Option<String> {
@@ -801,12 +808,15 @@ impl XimodApp {
         let after = neighbour(1).unwrap_or_else(|| "—".to_string());
         ui.add(
             egui::Label::new(
-                egui::RichText::new(format!(
-                    "{} {}      {} {}",
-                    i18n.t("dialog-before"),
-                    before,
-                    i18n.t("dialog-after"),
-                    after
+                egui::RichText::new(rtl::v(
+                    ui,
+                    format!(
+                        "{} {}      {} {}",
+                        i18n.t("dialog-before"),
+                        before,
+                        i18n.t("dialog-after"),
+                        after
+                    ),
                 ))
                 .weak()
                 .small(),
@@ -826,7 +836,11 @@ impl XimodApp {
         };
         ui.add(
             egui::Label::new(
-                egui::RichText::new(format!("{} {cond_text}", i18n.t("dialog-conditions"))).small(),
+                egui::RichText::new(rtl::v(
+                    ui,
+                    format!("{} {cond_text}", i18n.t("dialog-conditions")),
+                ))
+                .small(),
             )
             .wrap(),
         );
@@ -848,18 +862,18 @@ impl XimodApp {
         if !nam2.is_empty() {
             tail.push_str(&format!("      {} {nam2}", i18n.t("dialog-note")));
         }
-        ui.add(egui::Label::new(egui::RichText::new(tail).small()).wrap());
+        ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, tail)).small()).wrap());
         ui.horizontal(|ui| {
             let prev = map.step(info, -1);
             let next = map.step(info, 1);
             if ui
                 .add_enabled(
                     prev.is_some(),
-                    egui::Button::new(format!(
+                    egui::Button::new(rtl::t(format!(
                         "{} {}",
                         crate::icons::CARET_LEFT,
                         i18n.t("dialog-prev")
-                    ))
+                    )))
                     .small(),
                 )
                 .clicked()
@@ -872,11 +886,11 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     next.is_some(),
-                    egui::Button::new(format!(
+                    egui::Button::new(rtl::t(format!(
                         "{} {}",
                         i18n.t("dialog-next"),
                         crate::icons::CARET_RIGHT
-                    ))
+                    )))
                     .small(),
                 )
                 .clicked()
@@ -886,7 +900,7 @@ impl XimodApp {
                     action = Some(DialogAction::OpenLine(l));
                 }
             }
-            if ui.small_button(i18n.t("menu-dialogues")).clicked() {
+            if ui.small_button(rtl::t(i18n.t("menu-dialogues"))).clicked() {
                 action = Some(DialogAction::OpenWindow);
             }
         });

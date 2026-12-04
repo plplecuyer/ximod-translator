@@ -3,6 +3,7 @@
 //! d'exclusion… with its three tabs — Règles actives, Éditeur, Suggestions
 //! — and the generalization proposed after a line was set Ignoré by hand.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -118,24 +119,44 @@ fn today() -> String {
 impl XimodApp {
     /// The rules learned on the mod and those turned off, as its files
     /// remember them: the header of the mod's dictionary when there is
-    /// one, else the pivot's meta (R-B18-03, R-B18-05).
+    /// one, else the pivot's meta (R-B18-03, R-B18-05). The variants and
+    /// the tags it declares come with them (B-27, B-24).
     pub(crate) fn rules_remembered(&self, doc: &mut Doc) {
+        if let Some(extra) = self.remembered_header(doc) {
+            Self::lay_header(doc, extra);
+        }
+    }
+
+    /// The header of the mod's dictionary of `doc`, when there is one.
+    pub(crate) fn remembered_header(&self, doc: &Doc) -> Option<crate::basedb::HeaderExtra> {
         if doc.settings.target.trim().is_empty() {
-            return;
+            return None;
         }
         let out = crate::dict_stack::DictStack::mod_dict_path(
             &doc.path,
             &doc.settings,
             &self.config.mod_base_dir(),
         );
-        if out.is_file() {
-            let extra = crate::basedb::peek_extra(&out);
-            if let Some(r) = extra.rules {
-                doc.tm.meta.rules = r;
-            }
-            if let Some(o) = extra.rules_off {
-                doc.tm.meta.rules_off = o;
-            }
+        out.is_file().then(|| crate::basedb::peek_extra(&out))
+    }
+
+    /// After a change of target (or the question it raised): what the mod's
+    /// dictionary of the new target declares — its rules, its variants
+    /// (B-27), its tags — laid on document `idx` before the filling.
+    pub(crate) fn header_on_target(&mut self, idx: usize) {
+        if let Some(extra) = self.docs.get(idx).and_then(|d| self.remembered_header(d)) {
+            Self::lay_header(&mut self.docs[idx], extra);
+        }
+    }
+
+    /// What a header of the mod's dictionary declares, laid on `doc`.
+    pub(crate) fn lay_header(doc: &mut Doc, extra: crate::basedb::HeaderExtra) {
+        extra.declared_into(&mut doc.tm.meta);
+        if let Some(r) = extra.rules {
+            doc.tm.meta.rules = r;
+        }
+        if let Some(o) = extra.rules_off {
+            doc.tm.meta.rules_off = o;
         }
     }
 
@@ -351,14 +372,17 @@ impl XimodApp {
         let game = Self::rules_game(&self.docs[idx]);
         let p = dlg.proposal.clone();
         let mut done: Option<bool> = None;
-        egui::Window::new(self.i18n.t("generalize-title"))
+        egui::Window::new(rtl::t(self.i18n.t("generalize-title")))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.label(self.i18n.t_args(
-                    "generalize-intro",
-                    &[("sig", &p.sig), ("text", &ellipsize(&p.text, 80))],
+                ui.label(rtl::v(
+                    ui,
+                    self.i18n.t_args(
+                        "generalize-intro",
+                        &[("sig", &p.sig), ("text", &ellipsize(&p.text, 80))],
+                    ),
                 ));
                 ui.add_space(4.0);
                 let n = |k: usize| k.to_string();
@@ -366,23 +390,25 @@ impl XimodApp {
                     ui.radio_value(
                         &mut dlg.choice,
                         Choice::TextLocal,
-                        self.i18n
-                            .t_arg("generalize-text-local", "n", &n(p.same_text)),
+                        rtl::t(
+                            self.i18n
+                                .t_arg("generalize-text-local", "n", &n(p.same_text)),
+                        ),
                     );
                 }
                 // The prefix: the longest at first, a shorter one to choose.
                 if p.prefixes.len() > 1 {
                     ui.horizontal(|ui| {
-                        ui.label(self.i18n.t("generalize-prefix-choose"));
+                        ui.label(rtl::v(ui, self.i18n.t("generalize-prefix-choose")));
                         let cur = dlg.proposal.prefix.clone().unwrap_or_default();
                         egui::ComboBox::from_id_salt("ximod-generalize-prefix")
-                            .selected_text(format!("{}  ({})", cur.0, cur.1))
+                            .selected_text(rtl::t(format!("{}  ({})", cur.0, cur.1)))
                             .show_field(ui, |ui| {
                                 for c in &p.prefixes {
                                     if ui
                                         .selectable_label(
                                             c.0 == cur.0,
-                                            format!("{}  ({})", c.0, c.1),
+                                            rtl::t(format!("{}  ({})", c.0, c.1)),
                                         )
                                         .clicked()
                                     {
@@ -396,13 +422,17 @@ impl XimodApp {
                     ui.radio_value(
                         &mut dlg.choice,
                         Choice::PrefixLocal,
-                        self.i18n
-                            .t_args("generalize-prefix-local", &[("n", &n(*k)), ("prefix", pre)]),
+                        rtl::t(
+                            self.i18n.t_args(
+                                "generalize-prefix-local",
+                                &[("n", &n(*k)), ("prefix", pre)],
+                            ),
+                        ),
                     );
                     ui.radio_value(
                         &mut dlg.choice,
                         Choice::PrefixGlobal,
-                        self.i18n.t_arg("generalize-prefix-global", "prefix", pre),
+                        rtl::t(self.i18n.t_arg("generalize-prefix-global", "prefix", pre)),
                     );
                 }
                 let tip = self.i18n.t_arg("generalize-field-displayed", "sig", &p.sig);
@@ -410,38 +440,38 @@ impl XimodApp {
                     ui.radio_value(
                         &mut dlg.choice,
                         Choice::FieldLocal,
-                        self.i18n.t_args(
+                        rtl::t(self.i18n.t_args(
                             "generalize-field-local",
                             &[("n", &n(p.same_field)), ("sig", &p.sig)],
-                        ),
+                        )),
                     )
-                    .on_disabled_hover_text(&tip);
+                    .on_disabled_hover_text(rtl::tip(&tip));
                     ui.radio_value(
                         &mut dlg.choice,
                         Choice::FieldGlobal,
-                        self.i18n.t_args(
+                        rtl::t(self.i18n.t_args(
                             "generalize-field-global",
                             &[("sig", &p.sig), ("game", &game)],
-                        ),
+                        )),
                     )
-                    .on_disabled_hover_text(&tip);
+                    .on_disabled_hover_text(rtl::tip(&tip));
                 });
                 ui.radio_value(
                     &mut dlg.choice,
                     Choice::None,
-                    self.i18n.t("generalize-none"),
+                    rtl::t(self.i18n.t("generalize-none")),
                 );
                 ui.add_space(4.0);
-                ui.checkbox(&mut dlg.stop, self.i18n.t("generalize-stop"));
+                ui.checkbox(&mut dlg.stop, rtl::t(self.i18n.t("generalize-stop")));
                 ui.separator();
                 ui.horizontal(|ui| {
                     if ui
-                        .button(egui::RichText::new(self.i18n.t("btn-ok")).strong())
+                        .button(egui::RichText::new(rtl::t(self.i18n.t("btn-ok"))).strong())
                         .clicked()
                     {
                         done = Some(true);
                     }
-                    if ui.button(self.i18n.t("btn-cancel")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() {
                         done = Some(false);
                     }
                 });
@@ -627,7 +657,7 @@ impl XimodApp {
                         ),
                     ] {
                         if ui
-                            .selectable_label(self.rules_win.tab == tab, label)
+                            .selectable_label(self.rules_win.tab == tab, rtl::t(label))
                             .clicked()
                         {
                             self.rules_win.tab = tab;
@@ -831,18 +861,21 @@ impl XimodApp {
 
     fn rules_active_tab(&mut self, ui: &mut egui::Ui) {
         if self.active_doc().is_none_or(|d| d.all.is_some()) {
-            ui.label(egui::RichText::new(self.i18n.t("rules-no-doc")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("rules-no-doc"))).weak());
             return;
         }
         let (rows, counts) = self.rules_rows();
         let n_rules = rows.iter().filter(|r| r.lines > 0).count();
-        ui.label(self.i18n.t_args(
-            "rules-summary",
-            &[
-                ("lines", &counts.locked.to_string()),
-                ("rules", &n_rules.to_string()),
-                ("hand", &counts.hand.to_string()),
-            ],
+        ui.label(rtl::v(
+            ui,
+            self.i18n.t_args(
+                "rules-summary",
+                &[
+                    ("lines", &counts.locked.to_string()),
+                    ("rules", &n_rules.to_string()),
+                    ("hand", &counts.hand.to_string()),
+                ],
+            ),
         ));
         ui.separator();
         let mut toggle: Option<(String, bool)> = None;
@@ -864,7 +897,7 @@ impl XimodApp {
                             "rules-col-lines",
                             "rules-col-example",
                         ] {
-                            ui.strong(self.i18n.t(k));
+                            ui.strong(rtl::v(ui, self.i18n.t(k)));
                         }
                         ui.end_row();
                         for r in &rows {
@@ -875,14 +908,20 @@ impl XimodApp {
                                 toggle = Some((r.id.clone(), on));
                             }
                             let sel = self.rules_win.selected.as_deref() == Some(r.id.as_str());
-                            if ui.selectable_label(sel, &r.id).clicked() {
+                            if ui.selectable_label(sel, rtl::t(&r.id)).clicked() {
                                 self.rules_win.selected = Some(r.id.clone());
                             }
-                            ui.label(self.i18n.t(r.origin.i18n_key()));
-                            ui.label(&r.scope);
-                            ui.label(&r.game);
-                            ui.label(crate::ui::export_dialog::fmt_count(&self.i18n, r.lines));
-                            ui.label(egui::RichText::new(ellipsize(&r.example, 48)).monospace());
+                            ui.label(rtl::v(ui, self.i18n.t(r.origin.i18n_key())));
+                            ui.label(rtl::v(ui, &r.scope));
+                            ui.label(rtl::v(ui, &r.game));
+                            ui.label(rtl::v(
+                                ui,
+                                crate::ui::export_dialog::fmt_count(&self.i18n, r.lines),
+                            ));
+                            ui.label(
+                                egui::RichText::new(rtl::v(ui, ellipsize(&r.example, 48)))
+                                    .monospace(),
+                            );
                             ui.end_row();
                         }
                     });
@@ -915,17 +954,20 @@ impl XimodApp {
                         &[("rule", &r.id), ("comment", &r.comment)],
                     ),
                 };
-                ui.label(text);
+                ui.label(rtl::v(ui, text));
             }
             None => {
-                ui.label(egui::RichText::new(self.i18n.t("rules-select-hint")).weak());
+                ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("rules-select-hint"))).weak());
             }
         }
         let mut action = 0u8;
         ui.horizontal(|ui| {
             let has = sel.is_some();
             if ui
-                .add_enabled(has, egui::Button::new(self.i18n.t("rules-see-lines")))
+                .add_enabled(
+                    has,
+                    egui::Button::new(rtl::t(self.i18n.t("rules-see-lines"))),
+                )
                 .clicked()
             {
                 action = 1;
@@ -934,9 +976,9 @@ impl XimodApp {
                 .add_enabled(
                     sel.as_ref()
                         .is_some_and(|r| r.checkable && r.on && r.lines > 0),
-                    egui::Button::new(self.i18n.t("rules-unlock")),
+                    egui::Button::new(rtl::t(self.i18n.t("rules-unlock"))),
                 )
-                .on_hover_text(self.i18n.t("rules-unlock-tip"))
+                .on_hover_text(rtl::tip(self.i18n.t("rules-unlock-tip")))
                 .clicked()
             {
                 action = 2;
@@ -952,10 +994,13 @@ impl XimodApp {
             } else {
                 self.i18n.t("rules-make-global")
             };
-            if ui.add_enabled(learned, egui::Button::new(label)).clicked() {
+            if ui
+                .add_enabled(learned, egui::Button::new(rtl::t(label)))
+                .clicked()
+            {
                 action = 3;
             }
-            if ui.button(self.i18n.t("rules-reapply")).clicked() {
+            if ui.button(rtl::t(self.i18n.t("rules-reapply"))).clicked() {
                 action = 4;
             }
         });
@@ -987,14 +1032,17 @@ impl XimodApp {
             _ => (dirs.shipped_path(), self.i18n.t("rules-file-shipped")),
         };
         ui.label(
-            egui::RichText::new(self.i18n.t_args(
-                "rules-file",
-                &[("path", exclusions::FILE), ("origin", &origin)],
+            egui::RichText::new(rtl::v(
+                ui,
+                self.i18n.t_args(
+                    "rules-file",
+                    &[("path", exclusions::FILE), ("origin", &origin)],
+                ),
             ))
             .weak()
             .small(),
         )
-        .on_hover_text(path.display().to_string());
+        .on_hover_text(rtl::tip(path.display().to_string()));
         let mut touched = false;
         let height = ui.available_height();
         let mut moved: Option<(usize, i32)> = None;
@@ -1005,7 +1053,7 @@ impl XimodApp {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.set_width(300.0);
-                    ui.strong(self.i18n.t("rules-list"));
+                    ui.strong(rtl::v(ui, self.i18n.t("rules-list")));
                     let file = self.rules_win.file.as_mut().expect("loaded");
                     egui::ScrollArea::vertical()
                         .id_salt("ximod-rules-list")
@@ -1019,7 +1067,7 @@ impl XimodApp {
                                     let label =
                                         format!("{}  ·  {}", r.id, self.i18n.t(r.kind.i18n_key()));
                                     if ui
-                                        .selectable_label(k == self.rules_win.sel, label)
+                                        .selectable_label(k == self.rules_win.sel, rtl::t(label))
                                         .clicked()
                                     {
                                         self.rules_win.sel = k;
@@ -1029,13 +1077,13 @@ impl XimodApp {
                             }
                         });
                     ui.horizontal(|ui| {
-                        if ui.button(self.i18n.t("rules-add")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("rules-add"))).clicked() {
                             add = Some(0);
                         }
-                        if ui.button(self.i18n.t("rules-duplicate")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("rules-duplicate"))).clicked() {
                             add = Some(1);
                         }
-                        if ui.button(self.i18n.t("rules-remove")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("rules-remove"))).clicked() {
                             add = Some(2);
                         }
                         if ui.small_button(crate::icons::CARET_UP).clicked() {
@@ -1117,47 +1165,47 @@ impl XimodApp {
             return false;
         };
         let Some(r) = file.rules.get_mut(sel) else {
-            ui.label(egui::RichText::new(i18n.t("rules-none")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, i18n.t("rules-none"))).weak());
             return false;
         };
         egui::Grid::new("ximod-rules-form")
             .num_columns(2)
             .spacing([8.0, 6.0])
             .show(ui, |ui| {
-                ui.label(i18n.t("rules-field-id"));
+                ui.label(rtl::v(ui, i18n.t("rules-field-id")));
                 touched |= ui
                     .add(egui::TextEdit::singleline(&mut r.id).desired_width(260.0))
                     .changed();
                 ui.end_row();
-                ui.label(i18n.t("rules-field-kind"));
+                ui.label(rtl::v(ui, i18n.t("rules-field-kind")));
                 egui::ComboBox::from_id_salt("ximod-rules-kind")
-                    .selected_text(i18n.t(r.kind.i18n_key()))
+                    .selected_text(rtl::t(i18n.t(r.kind.i18n_key())))
                     .show_field(ui, |ui| {
                         for k in Kind::ALL {
                             touched |= ui
-                                .selectable_value(&mut r.kind, k, i18n.t(k.i18n_key()))
+                                .selectable_value(&mut r.kind, k, rtl::t(i18n.t(k.i18n_key())))
                                 .changed();
                         }
                     });
                 ui.end_row();
-                ui.label(i18n.t("rules-field-pattern"));
+                ui.label(rtl::v(ui, i18n.t("rules-field-pattern")));
                 touched |= ui
                     .add(
                         egui::TextEdit::singleline(&mut r.pattern)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(420.0),
                     )
-                    .on_hover_text(i18n.t(match r.kind {
+                    .on_hover_text(rtl::tip(i18n.t(match r.kind {
                         Kind::Regex => "rules-pattern-regex-tip",
                         Kind::Field => "rules-pattern-field-tip",
                         Kind::Edid => "rules-pattern-edid-tip",
                         Kind::Function => "rules-pattern-function-tip",
                         Kind::Key => "rules-pattern-key-tip",
-                    }))
+                    })))
                     .changed();
                 ui.end_row();
                 if r.kind == Kind::Regex {
-                    ui.label(i18n.t("rules-field-also"));
+                    ui.label(rtl::v(ui, i18n.t("rules-field-also")));
                     let mut also = r.also.clone().unwrap_or_default();
                     if ui
                         .add(
@@ -1171,11 +1219,11 @@ impl XimodApp {
                         touched = true;
                     }
                     ui.end_row();
-                    ui.label(i18n.t("rules-field-scope"));
+                    ui.label(rtl::v(ui, i18n.t("rules-field-scope")));
                     ui.horizontal(|ui| {
                         for s in [Scope::Text, Scope::Script] {
                             let mut on = r.scope.contains(&s);
-                            if ui.checkbox(&mut on, i18n.t(s.i18n_key())).changed() {
+                            if ui.checkbox(&mut on, rtl::t(i18n.t(s.i18n_key()))).changed() {
                                 r.scope.retain(|x| *x != s);
                                 if on {
                                     r.scope.push(s);
@@ -1187,7 +1235,7 @@ impl XimodApp {
                     ui.end_row();
                 }
                 if r.kind == Kind::Key {
-                    ui.label(i18n.t("rules-field-files"));
+                    ui.label(rtl::v(ui, i18n.t("rules-field-files")));
                     let mut files = r.files.join(", ");
                     if ui
                         .add(egui::TextEdit::singleline(&mut files).desired_width(420.0))
@@ -1202,25 +1250,28 @@ impl XimodApp {
                     }
                     ui.end_row();
                 }
-                ui.label(i18n.t("rules-field-game"));
+                ui.label(rtl::v(ui, i18n.t("rules-field-game")));
                 touched |= ui
                     .add(egui::TextEdit::singleline(&mut r.game).desired_width(160.0))
-                    .on_hover_text(i18n.t("rules-field-game-tip"))
+                    .on_hover_text(rtl::tip(i18n.t("rules-field-game-tip")))
                     .changed();
                 ui.end_row();
-                ui.label(i18n.t("rules-field-comment"));
+                ui.label(rtl::v(ui, i18n.t("rules-field-comment")));
                 touched |= ui
                     .add(egui::TextEdit::singleline(&mut r.comment).desired_width(420.0))
                     .changed();
                 ui.end_row();
-                ui.label(i18n.t("rules-col-origin"));
+                ui.label(rtl::v(ui, i18n.t("rules-col-origin")));
                 ui.label(
-                    egui::RichText::new(i18n.t(match r.origin {
-                        Origin::Shipped => "rules-origin-shipped",
-                        Origin::Game => "rules-origin-game",
-                        Origin::Learned => "rules-origin-learned-global",
-                        Origin::User => "rules-origin-user",
-                    }))
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        i18n.t(match r.origin {
+                            Origin::Shipped => "rules-origin-shipped",
+                            Origin::Game => "rules-origin-game",
+                            Origin::Learned => "rules-origin-learned-global",
+                            Origin::User => "rules-origin-user",
+                        }),
+                    ))
                     .weak(),
                 );
                 ui.end_row();
@@ -1240,19 +1291,25 @@ impl XimodApp {
         ui.add_space(6.0);
         match &self.rules_win.trial {
             Some((_, n, first)) => {
-                ui.label(self.i18n.t_args(
-                    "rules-try",
-                    &[("n", &n.to_string()), ("text", &ellipsize(first, 70))],
+                ui.label(rtl::v(
+                    ui,
+                    self.i18n.t_args(
+                        "rules-try",
+                        &[("n", &n.to_string()), ("text", &ellipsize(first, 70))],
+                    ),
                 ));
             }
             None => {
                 if let Err(e) = exclusions::validate_rule(&rule) {
-                    ui.colored_label(ui.visuals().error_fg_color, self.rules_invalid(&e));
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        rtl::v(ui, self.rules_invalid(&e)),
+                    );
                 }
             }
         }
         ui.add_space(6.0);
-        ui.strong(self.i18n.t("rules-functions"));
+        ui.strong(rtl::v(ui, self.i18n.t("rules-functions")));
         let tip = self.i18n.t("rules-functions-tip");
         egui::ScrollArea::vertical()
             .id_salt("ximod-rules-functions")
@@ -1265,7 +1322,7 @@ impl XimodApp {
                             .desired_rows(4)
                             .desired_width(420.0),
                     )
-                    .on_hover_text(tip)
+                    .on_hover_text(rtl::tip(tip))
                     .changed()
                 {
                     touched = true;
@@ -1352,28 +1409,31 @@ impl XimodApp {
     fn rules_bottom(&mut self, ui: &mut egui::Ui) -> bool {
         let mut close = false;
         if let Some(m) = &self.rules_migrated {
-            ui.label(egui::RichText::new(m).small());
+            ui.label(egui::RichText::new(rtl::v(ui, m)).small());
         }
         if self.rules_win.tab == RulesTab::Editor {
             if let Some(e) = &self.rules_win.error {
-                ui.colored_label(ui.visuals().error_fg_color, e);
+                ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
             }
             if let Some(m) = &self.rules_win.message {
-                ui.label(egui::RichText::new(m).small());
+                ui.label(egui::RichText::new(rtl::v(ui, m)).small());
             }
             if self.rules_win.confirm_close {
                 ui.horizontal(|ui| {
-                    ui.colored_label(ui.visuals().warn_fg_color, self.i18n.t("rules-unsaved"));
-                    if ui.button(self.i18n.t("btn-save")).clicked() && self.rules_save() {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        rtl::v(ui, self.i18n.t("rules-unsaved")),
+                    );
+                    if ui.button(rtl::t(self.i18n.t("btn-save"))).clicked() && self.rules_save() {
                         self.rules_win.confirm_close = false;
                         self.rules_win.open = false;
                     }
-                    if ui.button(self.i18n.t("matrices-discard")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("matrices-discard"))).clicked() {
                         self.rules_win.confirm_close = false;
                         self.rules_win.open = false;
                         self.rules_win.file = None;
                     }
-                    if ui.button(self.i18n.t("btn-cancel")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() {
                         self.rules_win.confirm_close = false;
                     }
                 });
@@ -1385,7 +1445,9 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         self.rules_win.dirty,
-                        egui::Button::new(egui::RichText::new(self.i18n.t("btn-save")).strong()),
+                        egui::Button::new(
+                            egui::RichText::new(rtl::t(self.i18n.t("btn-save"))).strong(),
+                        ),
                     )
                     .clicked()
                 {
@@ -1394,7 +1456,7 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         self.rules_win.source == Some(Source::User),
-                        egui::Button::new(self.i18n.t("rules-restore")),
+                        egui::Button::new(rtl::t(self.i18n.t("rules-restore"))),
                     )
                     .clicked()
                 {
@@ -1402,11 +1464,11 @@ impl XimodApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(self.i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-close"))).clicked() {
                     close = true;
                 }
                 ui.label(
-                    egui::RichText::new(self.i18n.t("matrices-no-restart"))
+                    egui::RichText::new(rtl::v(ui, self.i18n.t("matrices-no-restart")))
                         .weak()
                         .small(),
                 );
@@ -1436,12 +1498,15 @@ impl XimodApp {
 
     fn rules_suggest_tab(&mut self, ui: &mut egui::Ui) {
         if self.active_doc().is_none_or(|d| d.all.is_some()) {
-            ui.label(egui::RichText::new(self.i18n.t("rules-no-doc")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("rules-no-doc"))).weak());
             return;
         }
         ui.horizontal(|ui| {
-            ui.label(self.i18n.t("rules-suggest-intro"));
-            if ui.button(self.i18n.t("rules-suggest-run")).clicked() {
+            ui.label(rtl::v(ui, self.i18n.t("rules-suggest-intro")));
+            if ui
+                .button(rtl::t(self.i18n.t("rules-suggest-run")))
+                .clicked()
+            {
                 self.rules_win.suggestions = Some(self.rules_suggestions());
             }
         });
@@ -1450,7 +1515,7 @@ impl XimodApp {
             return;
         };
         if list.is_empty() {
-            ui.label(egui::RichText::new(self.i18n.t("rules-suggest-none")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("rules-suggest-none"))).weak());
             return;
         }
         let mut take: Option<Rule> = None;
@@ -1487,10 +1552,13 @@ impl XimodApp {
                                 r.clone(),
                             ),
                         };
-                        if ui.button(self.i18n.t("rules-suggest-add")).clicked() {
+                        if ui
+                            .button(rtl::t(self.i18n.t("rules-suggest-add")))
+                            .clicked()
+                        {
                             take = Some(rule);
                         }
-                        ui.label(text);
+                        ui.label(rtl::v(ui, text));
                     });
                 }
             });

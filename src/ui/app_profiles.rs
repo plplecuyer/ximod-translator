@@ -3,6 +3,7 @@
 //! of the answer, sampling, its own guards —, new, duplicate, remove,
 //! restore; saved with the settings.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::ops::RangeInclusive;
 
@@ -48,7 +49,7 @@ fn label_w(ui: &mut egui::Ui, lw: f32, text: &str) {
         egui::vec2(lw, ui.spacing().interact_size.y),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            ui.label(text);
+            ui.label(rtl::v(ui, text));
         },
     );
 }
@@ -133,7 +134,7 @@ impl XimodApp {
         );
         let l_endpoint_hint = "http://localhost:11434/v1";
         let mut changed = false;
-        ui.label(egui::RichText::new(l_file).weak().small());
+        ui.label(egui::RichText::new(rtl::v(ui, l_file)).weak().small());
         {
             let p = &mut self.online.profiles[k];
             ui.horizontal(|ui| {
@@ -142,7 +143,7 @@ impl XimodApp {
                     .add(egui::TextEdit::singleline(&mut p.name).desired_width(240.0))
                     .changed();
                 ui.label(
-                    egui::RichText::new(format!("openai:{}", p.id))
+                    egui::RichText::new(rtl::v(ui, format!("openai:{}", p.id)))
                         .weak()
                         .monospace(),
                 );
@@ -155,7 +156,7 @@ impl XimodApp {
             changed |= ui
                 .add(
                     egui::TextEdit::singleline(&mut p.endpoint)
-                        .hint_text(l_endpoint_hint)
+                        .hint_text(rtl::t(l_endpoint_hint))
                         .font(egui::TextStyle::Monospace)
                         .desired_width(360.0),
                 )
@@ -170,9 +171,11 @@ impl XimodApp {
                         .desired_width(240.0),
                 )
                 .changed();
-            changed |= ui.checkbox(&mut p.key_optional, &l_optional).changed();
+            changed |= ui
+                .checkbox(&mut p.key_optional, rtl::t(&l_optional))
+                .changed();
         });
-        ui.label(&l_prompt);
+        ui.label(rtl::v(ui, &l_prompt));
         egui::ScrollArea::vertical()
             .id_salt("ximod-profile-prompt")
             .max_height(110.0)
@@ -186,23 +189,23 @@ impl XimodApp {
                     )
                     .changed();
             });
-        ui.label(egui::RichText::new(&l_vars).weak().small());
+        ui.label(egui::RichText::new(rtl::v(ui, &l_vars)).weak().small());
         ui.horizontal_wrapped(|ui| {
-            ui.label(&l_answer);
+            ui.label(rtl::v(ui, &l_answer));
             egui::ComboBox::from_id_salt("ximod-profile-answer")
-                .selected_text(match p.answer {
+                .selected_text(rtl::t(match p.answer {
                     Answer::Json => &l_json,
                     Answer::Lines => &l_lines,
-                })
+                }))
                 .show_field(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut p.answer, Answer::Json, &l_json)
+                        .selectable_value(&mut p.answer, Answer::Json, rtl::t(&l_json))
                         .changed();
                     changed |= ui
-                        .selectable_value(&mut p.answer, Answer::Lines, &l_lines)
+                        .selectable_value(&mut p.answer, Answer::Lines, rtl::t(&l_lines))
                         .changed();
                 });
-            ui.label(&l_sep);
+            ui.label(rtl::v(ui, &l_sep));
             changed |= ui
                 .add_enabled(
                     p.answer == Answer::Lines,
@@ -214,28 +217,28 @@ impl XimodApp {
                 .changed();
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(&l_temp);
+            ui.label(rtl::v(ui, &l_temp));
             changed |= opt_num(ui, &mut p.temperature, 0.0..=2.0, 0.2, 0.05);
             ui.add_space(8.0);
-            ui.label(&l_tokens);
+            ui.label(rtl::v(ui, &l_tokens));
             changed |= opt_num(ui, &mut p.max_tokens, 1..=1_000_000, 4096, 64.0);
             ui.add_space(8.0);
-            ui.label(&l_pen);
+            ui.label(rtl::v(ui, &l_pen));
             changed |= opt_num(ui, &mut p.frequency_penalty, -2.0..=2.0, 0.0, 0.05);
             changed |= opt_num(ui, &mut p.presence_penalty, -2.0..=2.0, 0.0, 0.05);
         });
-        ui.label(egui::RichText::new(&l_guards).weak());
+        ui.label(egui::RichText::new(rtl::v(ui, &l_guards)).weak());
         ui.horizontal_wrapped(|ui| {
-            ui.label(&l_lines_n);
+            ui.label(rtl::v(ui, &l_lines_n));
             changed |= opt_num(ui, &mut p.max_lines, 1..=500, 20, 1.0);
             ui.add_space(8.0);
-            ui.label(&l_chars);
+            ui.label(rtl::v(ui, &l_chars));
             changed |= opt_num(ui, &mut p.max_chars, 100..=100_000, 3000, 50.0);
             ui.add_space(8.0);
-            ui.label(&l_rpm);
+            ui.label(rtl::v(ui, &l_rpm));
             changed |= opt_num(ui, &mut p.max_rpm, 1..=600, 60, 1.0);
             ui.add_space(8.0);
-            ui.label(&l_timeout);
+            ui.label(rtl::v(ui, &l_timeout));
             changed |= opt_num(ui, &mut p.timeout, 5..=600, 120, 1.0);
         });
         if changed {
@@ -245,12 +248,12 @@ impl XimodApp {
         match self.online.profiles[k].validate() {
             Err(e) => {
                 let m = self.online_profile_invalid(&e);
-                ui.colored_label(ui.visuals().error_fg_color, m);
+                ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, m));
             }
             Ok(w) if w.contains(&Warning::NoTarget) => {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    self.i18n.t("online-warn-no-dst"),
+                    rtl::v(ui, self.i18n.t("online-warn-no-dst")),
                 );
             }
             Ok(_) => {}
@@ -259,14 +262,14 @@ impl XimodApp {
         let origin = self.online.profiles[k].origin;
         let mut action = 0u8;
         ui.horizontal(|ui| {
-            if ui.button(&l_new).clicked() {
+            if ui.button(rtl::t(&l_new)).clicked() {
                 action = 1;
             }
-            if ui.button(&l_dup).clicked() {
+            if ui.button(rtl::t(&l_dup)).clicked() {
                 action = 2;
             }
             if ui
-                .add_enabled(origin == Origin::User, egui::Button::new(&l_del))
+                .add_enabled(origin == Origin::User, egui::Button::new(rtl::t(&l_del)))
                 .clicked()
             {
                 action = 3;
@@ -274,7 +277,7 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     origin == Origin::UserCopy || (origin == Origin::Shipped && dirty),
-                    egui::Button::new(&l_restore),
+                    egui::Button::new(rtl::t(&l_restore)),
                 )
                 .clicked()
             {

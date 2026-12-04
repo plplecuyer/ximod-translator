@@ -54,26 +54,33 @@ impl Place {
 }
 
 macro_rules! commands {
-    ($( $v:ident => $id:literal, $place:ident, $mods:expr, $key:expr; )*) => {
-        /// A command with a shortcut.
+    (
+        $( $v:ident => $id:literal, $place:ident, $mods:expr, $key:expr; )*
+        @unbound
+        $( $u:ident => $uid:literal, $uplace:ident; )*
+    ) => {
+        /// A command with a shortcut (or one that may receive one).
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub enum Cmd { $( $v, )* }
+        pub enum Cmd { $( $v, )* $( $u, )* }
 
         impl Cmd {
-            pub const ALL: &'static [Cmd] = &[ $( Cmd::$v, )* ];
+            pub const ALL: &'static [Cmd] = &[ $( Cmd::$v, )* $( Cmd::$u, )* ];
 
             /// Its stable identifier (the key in `[Shortcuts]`).
             pub fn id(self) -> &'static str {
-                match self { $( Cmd::$v => $id, )* }
+                match self { $( Cmd::$v => $id, )* $( Cmd::$u => $uid, )* }
             }
 
             pub fn place(self) -> Place {
-                match self { $( Cmd::$v => Place::$place, )* }
+                match self { $( Cmd::$v => Place::$place, )* $( Cmd::$u => Place::$uplace, )* }
             }
 
-            /// Its shortcut of origin.
+            /// Its shortcut of origin (`None`: none, the user may give one).
             pub fn origin(self) -> Option<KeyboardShortcut> {
-                match self { $( Cmd::$v => Some(KeyboardShortcut::new($mods, $key)), )* }
+                match self {
+                    $( Cmd::$v => Some(KeyboardShortcut::new($mods, $key)), )*
+                    $( Cmd::$u => None, )*
+                }
             }
         }
     };
@@ -127,6 +134,11 @@ commands! {
     FomodSave => "fomod_save", Fomod, C, Key::S;
     FomodNext => "fomod_next", Fomod, C, Key::Enter;
     FomodOnline => "fomod_online", Fomod, C, Key::G;
+    // Without a shortcut of origin (R-B24-03): the tags.
+    @unbound
+    TagPending => "tag_pending", Grid;
+    TagNew => "tag_new", Grid;
+    TagsManage => "tags_manage", Main;
 }
 
 impl Cmd {
@@ -325,7 +337,12 @@ mod tests {
         assert_eq!(ids.len(), Cmd::ALL.len());
         let t = Table::default();
         for c in Cmd::ALL {
-            let sc = t.get(*c).unwrap();
+            let Some(sc) = t.get(*c) else {
+                // A command without a shortcut of origin.
+                assert_eq!(c.origin(), None);
+                assert_eq!(Cmd::from_id(c.id()), Some(*c));
+                continue;
+            };
             assert_eq!(t.conflict(*c, &sc), None, "{}", c.id());
             assert_eq!(Cmd::from_id(c.id()), Some(*c));
             // Every origin reads back from its text.

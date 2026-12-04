@@ -11,13 +11,39 @@ use unic_langid::LanguageIdentifier;
 
 use crate::data::LanguagesData;
 
-/// Fallback ISO 639-1 ↔ ISO 639-3 ↔ display-name table.
-/// Interface languages written right to left, held back until the
-/// interface can be drawn right to left (E-08, étape 3): their `main.ftl`
-/// stays shipped (and editable in the translation editor, E-10), but they
-/// are not offered as interface or displayed language, and a configuration
-/// that still names one opens in English.
-pub const RTL_PENDING: &[&str] = &["ara"];
+/// Interface languages held back (none since the interface draws right to
+/// left, B.5 of the étape 3 lot 3): their `main.ftl` stays shipped (and
+/// editable in the translation editor, E-10), but they are not offered as
+/// interface or displayed language, and a configuration that still names
+/// one opens in English. Arabic was there until the 0.5 versions.
+pub const RTL_PENDING: &[&str] = &[];
+
+/// The interface is in a language written right to left (R-AR-03): the
+/// paragraphs of [`crate::ui::rtl`] take that direction.
+static UI_RTL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the interface language of the application is written right to
+/// left.
+pub fn ui_is_rtl() -> bool {
+    UI_RTL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// First strong isolate, right-to-left and left-to-right isolates and their
+/// end: the marks Fluent puts around an inserted value (R-AR-02).
+fn is_isolate_mark(c: char) -> bool {
+    matches!(c, '\u{2066}' | '\u{2067}' | '\u{2068}' | '\u{2069}')
+}
+
+/// A text without the isolation marks of the interface (R-AR-02): what is
+/// written (journal, log, clipboard, files, window titles) never has them.
+pub fn strip_isolates(text: &str) -> std::borrow::Cow<'_, str> {
+    // The marks are U+2066 to U+2069, encoded E2 81 A6 to E2 81 A9.
+    if !text.as_bytes().windows(2).any(|w| w == [0xE2, 0x81]) || !text.chars().any(is_isolate_mark)
+    {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    std::borrow::Cow::Owned(text.chars().filter(|c| !is_isolate_mark(*c)).collect())
+}
 
 const LANGUAGE_MAP: &[(&str, &str, &str)] = &[
     ("en", "eng", "English"),
@@ -103,6 +129,10 @@ pub struct I18n {
     user_locales_dir: Option<PathBuf>,
     available_locales: Vec<String>,
     languages: LanguagesData,
+    /// The values inserted in a message are isolated (FSI … PDI) when the
+    /// language is written right to left: the application's own bundle,
+    /// whose messages are displayed (R-AR-02); never the command line's.
+    display_marks: bool,
 }
 
 impl I18n {
@@ -125,6 +155,7 @@ impl I18n {
             user_locales_dir,
             available_locales: available,
             languages,
+            display_marks: false,
         }
     }
 
@@ -170,6 +201,16 @@ impl I18n {
         locales
     }
 
+    /// The messages are for the display (the application): in a language
+    /// written right to left, the inserted values are isolated (R-AR-02).
+    pub fn set_display_marks(&mut self, on: bool) {
+        if self.display_marks != on {
+            self.display_marks = on;
+            let cur = self.current_locale.clone();
+            self.set_locale(&cur);
+        }
+    }
+
     /// Set the current locale (ISO 639-1 or ISO 639-3).
     pub fn set_locale(&mut self, locale: &str) {
         let mut iso3 = normalize_locale(locale);
@@ -200,6 +241,12 @@ impl I18n {
         {
             self.bundle = Some(bundle);
             self.current_locale = "eng".to_string();
+        }
+        if self.display_marks {
+            UI_RTL.store(
+                crate::text::bidi::language_is_rtl(&self.current_locale),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
     }
 
@@ -292,8 +339,10 @@ impl I18n {
             }
         };
         let mut bundle = FluentBundle::new(vec![lang_id]);
-        // Allow plain text without Unicode isolation marks around arguments.
-        bundle.set_use_isolating(false);
+        // Plain text without Unicode isolation marks around the arguments,
+        // except for the display of a language written right to left: a
+        // Latin path or a number stays whole in an Arabic sentence (R-AR-02).
+        bundle.set_use_isolating(self.display_marks && crate::text::bidi::language_is_rtl(iso3));
         if let Err(errors) = bundle.add_resource(resource) {
             for err in errors {
                 tracing::warn!("Fluent bundle error in {iso3}: {err:?}");
@@ -655,18 +704,29 @@ mod locale_files_tests {
         );
     }
 
-    /// Arabic stays shipped but is neither offered nor selectable until the
-    /// interface is drawn right to left (E-08).
+    /// Arabic is offered again (B.5): its inserted values are isolated for
+    /// the display only, never for the command line, and the marks come off
+    /// what is written (R-AR-01 / 02).
     #[test]
-    fn rtl_locales_are_held_back() {
+    fn arabic_is_offered_and_its_values_isolated_for_the_display() {
         let mut i = I18n::new();
-        assert!(i.locales_dir().join("ara").join("main.ftl").is_file());
-        assert!(!i.available_locales().iter().any(|c| c == "ara"));
-        assert!(i.available_locales().iter().any(|c| c == "fra"));
-        i.set_locale("ara");
-        assert_eq!(i.current_locale(), "eng");
+        assert!(i.available_locales().iter().any(|c| c == "ara"));
         i.set_locale("ar");
-        assert_eq!(i.current_locale(), "eng");
+        assert_eq!(i.current_locale(), "ara");
+        let plain = i.t_args("tag-posed", &[("name", "lot 2"), ("n", "3")]);
+        assert!(!plain.contains('\u{2068}'), "{plain}");
+        i.set_display_marks(true);
+        let shown = i.t_args("tag-posed", &[("name", "lot 2"), ("n", "3")]);
+        assert!(shown.contains("\u{2068}lot 2\u{2069}"), "{shown}");
+        assert_eq!(super::strip_isolates(&shown), plain);
+        // The other languages: no marks, even for the display.
+        i.set_locale("fra");
+        let fr = i.t_args("tag-posed", &[("name", "lot 2"), ("n", "3")]);
+        assert!(!fr.contains('\u{2068}'), "{fr}");
+        assert!(matches!(
+            super::strip_isolates(&fr),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 
     /// R-E07-02: a key missing from a locale is shown in English.

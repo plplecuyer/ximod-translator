@@ -8,6 +8,7 @@
 //! they can be turned off (`[General] Toasts=0`), the status bar then
 //! remains the only channel.
 
+use crate::ui::rtl;
 use eframe::egui;
 
 /// Visual category of a toast.
@@ -140,9 +141,13 @@ impl Toasts {
                         .inner_margin(egui::Margin::symmetric(10, 8));
                     frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(t.level.glyph()).color(accent).strong());
+                            ui.label(
+                                egui::RichText::new(rtl::v(ui, t.level.glyph()))
+                                    .color(accent)
+                                    .strong(),
+                            );
                             ui.add(
-                                egui::Label::new(egui::RichText::new(&t.text))
+                                egui::Label::new(egui::RichText::new(rtl::v(ui, &t.text)))
                                     .wrap_mode(egui::TextWrapMode::Wrap),
                             );
                             if t.level == ToastLevel::Error

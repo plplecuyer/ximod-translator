@@ -136,7 +136,14 @@ pub fn validate(command: &str, opts: &Values) -> Result<(), Fail> {
             _ => Ok(()),
         }
     };
-    check("mode", &|v| parse_mode(v).is_some())?;
+    // --mode: the apply modes, but record / text for compare (constat of
+    // the lot 3 specification, B.6).
+    if command == "compare" {
+        check("mode", &|v| matches!(v, "record" | "text"))?;
+    } else {
+        check("mode", &|v| parse_mode(v).is_some())?;
+    }
+    check("match", &|v| matches!(v, "record" | "text"))?;
     check("overwrite", &|v| parse_overwrite(v).is_some())?;
     check("statuses", &|v| parse_statuses(v).is_some())?;
     check("ids", &|v| crate::export::IdForm::from_id(v).is_some())?;
@@ -261,7 +268,12 @@ pub fn step(ctx: &mut Ctx, w: &mut Work, command: &str, opts: &Values, dir: Opti
     };
     if opts.has("write-dict") && matches!(command, "apply" | "assist" | "translate") {
         match w.write_dict(ctx) {
-            Ok(n) => {
+            Ok(written) => {
+                let n = written.rows;
+                if let Some(copy) = &written.kept_f4 {
+                    r.line(l10n!("dict-f4-kept", file = path_text(copy)));
+                    r.set("kept_f4", path_text(copy));
+                }
                 r.line(l10n!(
                     "cli-dict-written",
                     lines = n,
@@ -473,7 +485,11 @@ fn import(ctx: &mut Ctx, pair: &Pair, file: &Path, opts: &Values) -> Res {
             .entries
             .iter()
             .filter(|e| !e.unused && e.is_translated())
-            .map(|e| crate::basedb::BaseRow::from_entry(e, true))
+            .map(|e| crate::basedb::BaseRow {
+                // A dictionary made from a file: no Perso nor tag (B-26).
+                data: Default::default(),
+                ..crate::basedb::BaseRow::from_entry(e, true)
+            })
             .collect();
         crate::basedb::write_ximdb(rows, &pair.to, &out).map_err(Fail)?
     } else {
@@ -527,6 +543,63 @@ fn apply(ctx: &mut Ctx, w: &mut Work, opts: &Values) -> Res {
         r.set("filled", plan.filled());
         r.set("overwritten", plan.overwritten);
         r.set("ambiguous", plan.ambiguous);
+    }
+    // B-24 (R-B24-06): a part of the mod's dictionary returned by a
+    // collaborator gives back what it knows.
+    if let Some(file) = opts.get("return") {
+        let path = PathBuf::from(file);
+        let db = crate::basedb::BaseDb::from_file(&path)
+            .ok_or_else(|| Fail(l10n!("cli-err-file", path = path.display())))?;
+        let plan = crate::line_tags::returned(&w.o.tm.entries, &db);
+        let n = crate::line_tags::commit_returned(&mut w.o.tm.entries, &plan).len();
+        if let Some(tags) = crate::basedb::peek_extra(&path).tags {
+            for d in tags {
+                if crate::line_tags::find(&w.o.tm.meta.tags, &d.name).is_none() {
+                    w.o.tm.meta.tags.push(d);
+                }
+            }
+        }
+        crate::line_tags::sync_decls(&mut w.o.tm.meta, &w.o.tm.entries);
+        r.line(l10n!("cli-return-done", n = n, file = path_text(&path)));
+        r.set("returned", n);
+    }
+    // B-27 (R-B27-05): a variant declared if it is not, and loaded from a
+    // translated file.
+    if let Some(name) = opts.get("variant") {
+        let meta = &mut w.o.tm.meta;
+        if !meta.variants.iter().any(|d| d.name == name) {
+            crate::variants::declare(meta, name, "")
+                .map_err(|e| Fail(crate::l10n::msg(e.i18n_key(), &[])))?;
+            r.line(l10n!("variant-declared", name = name));
+        }
+        if let Some(file) = opts.get("load") {
+            let path = PathBuf::from(file);
+            let copy =
+                crate::variants::read_copy(&path, w.o.settings.target.trim()).map_err(Fail)?;
+            let vopts = crate::variants::LoadOptions {
+                matching: if opts.get("match") == Some("text") {
+                    crate::review::Match::Text
+                } else {
+                    crate::review::Match::Record
+                },
+                ..Default::default()
+            };
+            let plan = crate::variants::plan(&w.o.tm.entries, &copy, name, vopts);
+            let n = crate::variants::commit(&mut w.o.tm.entries, &plan, name).len();
+            r.line(l10n!(
+                "variant-loaded",
+                name = name,
+                n = n,
+                file = path_text(&path)
+            ));
+            r.set(
+                "variant",
+                json!({ "name": name, "loaded": n, "matched": plan.matched,
+                        "unmatched": plan.unmatched }),
+            );
+        }
+    } else if opts.has("load") {
+        return Err(missing("variant"));
     }
     let (lines, left, locked) = w.counts();
     r.lines.insert(
@@ -674,8 +747,27 @@ fn translate(ctx: &mut Ctx, w: &mut Work, opts: &Values) -> Res {
 
 // ---------------------------------------------------------------- check
 
+/// The names of `--tag a,b` (the reserved one as `@pending`).
+fn tag_names(opts: &Values) -> Vec<String> {
+    opts.get("tag")
+        .map(|v| {
+            v.split(',')
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(|n| {
+                    if n.eq_ignore_ascii_case("pending") {
+                        crate::line_tags::PENDING.to_string()
+                    } else {
+                        n.to_string()
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn check(ctx: &mut Ctx, w: &mut Work, opts: &Values) -> Res {
-    let report = w.check(ctx);
+    let report = w.check(ctx, &tag_names(opts));
     let c = w.checks.unwrap_or_default();
     let mut r = Reply::new("check");
     r.line(l10n!(
@@ -784,15 +876,56 @@ fn export(ctx: &Ctx, w: &mut Work, opts: &Values, dir: &Path) -> Res {
     if let Some(v) = opts.get("convert") {
         policy.zh = Some(zh_export(v).ok_or_else(|| bad_value("convert", v))?);
     }
+    // B-26: the shared translation, the lines' Perso left aside.
+    policy.no_perso = opts.has("no-perso");
     // The reverse check: translations that already start with one.
     let plain = crate::export::ExportPolicy {
         ids: None,
         ..policy
     };
     let ids_left = plain.ids_present(&w.o.tm).len();
-    let written = w
-        .export(output, policy, dir, !opts.has("no-esl"))
-        .map_err(Fail)?;
+    // B-27 (R-B27-07, D-128): the outputs asked, each in its folder.
+    let names: Vec<String> =
+        w.o.tm
+            .meta
+            .variants
+            .iter()
+            .map(|d| d.name.clone())
+            .collect();
+    let wanted: Vec<Option<usize>> = match opts.get("variants").map(str::trim) {
+        None | Some("common") => vec![None],
+        Some("all") => std::iter::once(None)
+            .chain((0..names.len()).map(Some))
+            .collect(),
+        Some(list) => {
+            let mut v = Vec::new();
+            for n in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                if n == "common" {
+                    v.push(None);
+                } else {
+                    let i = names
+                        .iter()
+                        .position(|x| x == n)
+                        .ok_or_else(|| bad_value("variants", n))?;
+                    v.push(Some(i));
+                }
+            }
+            v
+        }
+    };
+    let mut written = Vec::new();
+    for v in wanted {
+        let p = crate::export::ExportPolicy {
+            variant: v.map(|i| i as u8),
+            ..policy
+        };
+        let d = if names.is_empty() {
+            dir.to_path_buf()
+        } else {
+            crate::variants::output_dir(dir, &w.o.tm.meta, v.map(|i| names[i].as_str()))
+        };
+        written.extend(w.export(output, p, &d, !opts.has("no-esl")).map_err(Fail)?);
+    }
     let mut r = Reply::new("export");
     let mut files = Vec::new();
     for (p, n) in &written {
@@ -1039,6 +1172,11 @@ fn convert(pair: &Pair, input: &Path, opts: &Values) -> Res {
     let Some(out) = opts.get("o").map(PathBuf::from) else {
         return Err(missing("o"));
     };
+    // Export by tag (B-24, R-B24-08): the lines of a mod's dictionary
+    // with one of the tags.
+    if opts.has("tag") {
+        return convert_by_tag(pair, input, &out, opts);
+    }
     let n = if crate::basedb::is_ximdb_path(&out) {
         if pair.to.is_empty() {
             return Err(Fail(l10n!("dict-stack-no-target")));
@@ -1058,6 +1196,71 @@ fn convert(pair: &Pair, input: &Path, opts: &Values) -> Res {
     r.set("input", path_text(input));
     r.set("output", path_text(&out));
     r.set("lines", n);
+    Ok(r)
+}
+
+/// `convert <dictionnaire du mod> --tag a,b -o <fichier>` (R-B24-05):
+/// the lines with one of the tags, in the format of `-o`; with `--split`,
+/// `-o` is a folder and each tag has its file (`--format`, ximdb by
+/// default).
+fn convert_by_tag(pair: &Pair, input: &Path, out: &Path, opts: &Values) -> Res {
+    use crate::line_tags::{self, PartFormat};
+    if !crate::basedb::is_ximdb_path(input) {
+        return Err(Fail(l10n!("cli-err-tag-input")));
+    }
+    let names = tag_names(opts);
+    if names.is_empty() {
+        return Err(missing("tag"));
+    }
+    let mut tm = crate::basedb::ximdb_to_tm(input).map_err(Fail)?;
+    crate::basedb::peek_extra(input).declared_into(&mut tm.meta);
+    let ident = crate::basedb::peek_ident(input);
+    let lang = if pair.to.is_empty() {
+        tm.meta.lang_dest.clone()
+    } else {
+        pair.to.clone()
+    };
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("dict")
+        .to_string();
+    let plan: Vec<(PathBuf, PartFormat, Vec<usize>)> = if opts.has("split") {
+        let fmt = match opts.get("format") {
+            Some(f) => PartFormat::from_id(f).ok_or_else(|| bad_value("format", f))?,
+            None => PartFormat::Ximdb,
+        };
+        names
+            .iter()
+            .map(|n| {
+                let file = format!("{stem}_{}.{}", line_tags::file_part(n), fmt.ext());
+                (
+                    out.join(file),
+                    fmt,
+                    line_tags::lines_with(&tm.entries, std::slice::from_ref(n)),
+                )
+            })
+            .collect()
+    } else {
+        let fmt =
+            PartFormat::of_path(out).ok_or_else(|| bad_value("o", &out.display().to_string()))?;
+        vec![(
+            out.to_path_buf(),
+            fmt,
+            line_tags::lines_with(&tm.entries, &names),
+        )]
+    };
+    let mut r = Reply::new("convert");
+    let mut files = Vec::new();
+    for (path, fmt, lines) in &plan {
+        let n = line_tags::write_part(&tm, lines, *fmt, path, &lang, ident.as_ref())
+            .map_err(|e| Fail(l10n!("err-write-path", path = path.display(), error = e)))?;
+        r.line(l10n!("cli-convert-done", lines = n, path = path_text(path)));
+        files.push(json!({ "output": path_text(path), "lines": n }));
+    }
+    r.set("input", path_text(input));
+    r.set("tags", names);
+    r.set("files", Value::Array(files));
     Ok(r)
 }
 

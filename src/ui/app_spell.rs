@@ -4,6 +4,7 @@
 //! Dict_<langue>`; the source is never rewritten; the last scan of each
 //! column marks the grid (A-16), and a line validated is checked again.
 
+use crate::ui::rtl;
 use eframe::egui;
 
 use super::{EntryState, OpKind, SpellAction, SpellIssue, XimodApp, op_from_before, replace_word};
@@ -342,10 +343,18 @@ impl XimodApp {
         let col = self.spell_col;
         // Colonne : Traduction / Source.
         ui.horizontal(|ui| {
-            ui.label(self.i18n.t("spell-column"));
+            ui.label(rtl::v(ui, self.i18n.t("spell-column")));
             let mut c = col;
-            ui.radio_value(&mut c, SpellCol::Trans, self.i18n.t("spell-col-trans"));
-            ui.radio_value(&mut c, SpellCol::Source, self.i18n.t("spell-col-source"));
+            ui.radio_value(
+                &mut c,
+                SpellCol::Trans,
+                rtl::t(self.i18n.t("spell-col-trans")),
+            );
+            ui.radio_value(
+                &mut c,
+                SpellCol::Source,
+                rtl::t(self.i18n.t("spell-col-source")),
+            );
             if c != col {
                 out.column = Some(c);
             }
@@ -360,15 +369,15 @@ impl XimodApp {
             .t_arg("spell-dict-auto", "code", auto.as_deref().unwrap_or("—"));
         if !lang.trim().is_empty() {
             ui.horizontal(|ui| {
-                ui.label(self.i18n.t("spell-dict"));
+                ui.label(rtl::v(ui, self.i18n.t("spell-dict")));
                 let selected = chosen.clone().unwrap_or_else(|| auto_label.clone());
                 let mut pick = chosen.clone();
                 egui::ComboBox::from_id_salt("spell_dict")
-                    .selected_text(selected)
+                    .selected_text(rtl::t(selected))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut pick, None, &auto_label);
+                        ui.selectable_value(&mut pick, None, rtl::t(&auto_label));
                         for d in crate::spell::dictionaries_for_language(&lang, &all) {
-                            ui.selectable_value(&mut pick, Some(d.code.clone()), &d.code);
+                            ui.selectable_value(&mut pick, Some(d.code.clone()), rtl::t(&d.code));
                         }
                     });
                 if pick != chosen {
@@ -378,8 +387,9 @@ impl XimodApp {
                     SpellCol::Trans => "spell-follows-target",
                     SpellCol::Source => "spell-follows-source",
                 };
-                ui.label(egui::RichText::new(self.i18n.t(follows)).weak());
-                if self.checker(col).is_some() && ui.button(self.i18n.t("spell-recheck")).clicked()
+                ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t(follows))).weak());
+                if self.checker(col).is_some()
+                    && ui.button(rtl::t(self.i18n.t("spell-recheck"))).clicked()
                 {
                     out.recheck = true;
                 }
@@ -393,7 +403,10 @@ impl XimodApp {
                 SpellCol::Trans => "spell-no-target",
                 SpellCol::Source => "spell-no-source",
             };
-            ui.colored_label(egui::Color32::from_rgb(200, 150, 60), self.i18n.t(key));
+            ui.colored_label(
+                egui::Color32::from_rgb(200, 150, 60),
+                rtl::v(ui, self.i18n.t(key)),
+            );
             return;
         }
         // No dictionary → which pair of files to drop, and where.
@@ -401,27 +414,33 @@ impl XimodApp {
             ui.add_space(6.0);
             ui.colored_label(
                 egui::Color32::from_rgb(200, 150, 60),
-                self.i18n
-                    .t_arg("spell-none-lang", "lang", &self.i18n.display_name(&lang)),
+                rtl::v(
+                    ui,
+                    self.i18n
+                        .t_arg("spell-none-lang", "lang", &self.i18n.display_name(&lang)),
+                ),
             );
             let dir = crate::spell::dictionaries_dir()
                 .map(|d| std::path::absolute(&d).unwrap_or(d).display().to_string())
                 .unwrap_or_else(|| "assets/dictionaries".to_string());
-            ui.label(self.i18n.t_args(
-                "spell-none-pair",
-                &[("code", &crate::spell::expected_code(&lang)), ("dir", &dir)],
+            ui.label(rtl::v(
+                ui,
+                self.i18n.t_args(
+                    "spell-none-pair",
+                    &[("code", &crate::spell::expected_code(&lang)), ("dir", &dir)],
+                ),
             ));
-            if ui.button(self.i18n.t("spell-reload")).clicked() {
+            if ui.button(rtl::t(self.i18n.t("spell-reload"))).clicked() {
                 out.reload = true;
             }
             return;
         }
 
         ui.separator();
-        ui.label(&self.spell_status);
+        ui.label(rtl::v(ui, &self.spell_status));
         ui.add_space(4.0);
         if col == SpellCol::Source {
-            ui.label(egui::RichText::new(self.i18n.t("spell-source-never")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("spell-source-never"))).weak());
         }
         if self.spell_issues.is_empty() {
             return;
@@ -481,26 +500,29 @@ impl XimodApp {
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
                                 ui.add(
-                                    egui::Label::new(egui::RichText::new(loc).weak())
+                                    egui::Label::new(egui::RichText::new(rtl::v(ui, loc)).weak())
                                         .wrap_mode(egui::TextWrapMode::Truncate),
                                 );
                             },
                         );
-                        ui.colored_label(egui::Color32::from_rgb(210, 90, 90), &issue.word);
+                        ui.colored_label(
+                            egui::Color32::from_rgb(210, 90, 90),
+                            rtl::v(ui, &issue.word),
+                        );
                         ui.separator();
                         // Ignorer / + Dictionnaire first: they stay in
                         // view whatever the length of the suggestions.
-                        if ui.button(&ignore_lbl).clicked() {
+                        if ui.button(rtl::t(&ignore_lbl)).clicked() {
                             out.action = Some(SpellAction::Ignore(idx));
                         }
-                        if ui.button(&add_lbl).clicked() {
+                        if ui.button(rtl::t(&add_lbl)).clicked() {
                             out.action = Some(SpellAction::Add(idx));
                         }
                         match col {
                             // Suggestions, applied to the translation.
                             SpellCol::Trans => {
                                 for s in &suggestions {
-                                    if ui.small_button(s).clicked() {
+                                    if ui.small_button(rtl::t(s)).clicked() {
                                         out.action = Some(SpellAction::Fix(idx, s.clone()));
                                     }
                                 }
@@ -509,9 +531,9 @@ impl XimodApp {
                             SpellCol::Source => {
                                 if !suggestions.is_empty() {
                                     ui.label(
-                                        egui::RichText::new(format!(
-                                            "{sugg_lbl} {}",
-                                            suggestions.join(" · ")
+                                        egui::RichText::new(rtl::v(
+                                            ui,
+                                            format!("{sugg_lbl} {}", suggestions.join(" · ")),
                                         ))
                                         .weak(),
                                     );

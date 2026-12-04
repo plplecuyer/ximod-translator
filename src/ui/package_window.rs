@@ -1,8 +1,9 @@
 //! « Empaqueter une traduction… » (M-03): an independent window that builds,
 //! from the files a translator exported, the folder and zip a mod manager
 //! (Mod Organizer 2, Vortex) installs for the game, with the notes that
-//! family of game needs (manual § 19).
+//! family of game needs (manual § 20).
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::path::PathBuf;
 
@@ -87,40 +88,47 @@ impl PackageWindow {
             .num_columns(2)
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
-                ui.label(i18n.t("pack-game"));
+                ui.label(rtl::v(ui, i18n.t("pack-game")));
                 egui::ComboBox::from_id_salt("pack_game")
-                    .selected_text(self.spec.game.display_name())
+                    .selected_text(rtl::t(self.spec.game.display_name()))
                     .show_field(ui, |ui| {
                         for g in Game::ALL {
                             if *g != Game::Unknown {
-                                ui.selectable_value(&mut self.spec.game, *g, g.display_name());
+                                ui.selectable_value(
+                                    &mut self.spec.game,
+                                    *g,
+                                    rtl::t(g.display_name()),
+                                );
                             }
                         }
                     });
                 ui.end_row();
-                ui.label(i18n.t("pack-mod-name"));
+                ui.label(rtl::v(ui, i18n.t("pack-mod-name")));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.spec.mod_name)
                         .desired_width(320.0)
-                        .hint_text(i18n.t("pack-mod-name-hint")),
+                        .hint_text(rtl::t(i18n.t("pack-mod-name-hint"))),
                 );
                 ui.end_row();
-                ui.label(i18n.t("pack-version"));
+                ui.label(rtl::v(ui, i18n.t("pack-version")));
                 ui.add(egui::TextEdit::singleline(&mut self.spec.version).desired_width(100.0));
                 ui.end_row();
-                ui.label(i18n.t("pack-author"));
+                ui.label(rtl::v(ui, i18n.t("pack-author")));
                 ui.add(egui::TextEdit::singleline(&mut self.spec.author).desired_width(320.0));
                 ui.end_row();
-                ui.label(i18n.t("pack-lang"));
+                ui.label(rtl::v(ui, i18n.t("pack-lang")));
                 ui.add(egui::TextEdit::singleline(&mut self.spec.lang).desired_width(60.0));
                 ui.end_row();
-                ui.label(i18n.t("pack-website"));
+                ui.label(rtl::v(ui, i18n.t("pack-website")));
                 ui.add(egui::TextEdit::singleline(&mut self.spec.website).desired_width(320.0));
                 ui.end_row();
-                ui.label(i18n.t("pack-out-dir"));
+                ui.label(rtl::v(ui, i18n.t("pack-out-dir")));
                 ui.horizontal(|ui| {
-                    ui.add(egui::Label::new(self.spec.out_dir.display().to_string()).truncate());
-                    if ui.button(i18n.t("settings-browse")).clicked()
+                    ui.add(
+                        egui::Label::new(rtl::v(ui, self.spec.out_dir.display().to_string()))
+                            .truncate(),
+                    );
+                    if ui.button(rtl::t(i18n.t("settings-browse"))).clicked()
                         && let Some(d) = dialog(i18n.t("pack-out-dir"))
                             .set_directory(&self.spec.out_dir)
                             .pick_folder()
@@ -132,8 +140,8 @@ impl PackageWindow {
             });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.strong(i18n.t("pack-files"));
-            if ui.button(i18n.t("pack-add-files")).clicked()
+            ui.strong(rtl::v(ui, i18n.t("pack-files")));
+            if ui.button(rtl::t(i18n.t("pack-add-files"))).clicked()
                 && let Some(files) = dialog(i18n.t("pack-add-files"))
                     .set_directory(&self.spec.out_dir)
                     .pick_files()
@@ -156,7 +164,7 @@ impl PackageWindow {
                 if ui.small_button(crate::icons::X).clicked() {
                     remove = Some(i);
                 }
-                ui.add(egui::Label::new(f.display().to_string()).truncate());
+                ui.add(egui::Label::new(rtl::v(ui, f.display().to_string())).truncate());
             });
         }
         if let Some(i) = remove {
@@ -168,35 +176,41 @@ impl PackageWindow {
                 .is_some_and(|e| e.eq_ignore_ascii_case("json"))
         }) {
             ui.horizontal(|ui| {
-                ui.label(i18n.t("pack-dsd-plugin"));
+                ui.label(rtl::v(ui, i18n.t("pack-dsd-plugin")));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.spec.dsd_plugin)
                         .desired_width(220.0)
-                        .hint_text(i18n.t("pack-dsd-plugin-hint")),
+                        .hint_text(rtl::t(i18n.t("pack-dsd-plugin-hint"))),
                 );
             });
         }
         ui.separator();
-        ui.checkbox(&mut self.spec.with_fomod_info, i18n.t("pack-with-info"));
+        ui.checkbox(
+            &mut self.spec.with_fomod_info,
+            rtl::t(i18n.t("pack-with-info")),
+        );
         if self.spec.with_fomod_info {
             ui.horizontal(|ui| {
-                ui.label(i18n.t("pack-description"));
+                ui.label(rtl::v(ui, i18n.t("pack-description")));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.description)
                         .desired_width(420.0)
-                        .hint_text(i18n.t("pack-description-hint")),
+                        .hint_text(rtl::t(i18n.t("pack-description-hint"))),
                 );
             });
         }
         ui.separator();
         // Preview.
         let plan = packaging::plan(&self.spec);
-        ui.strong(i18n.t_arg("pack-preview", "name", &packaging::package_name(&self.spec)));
+        ui.strong(rtl::v(
+            ui,
+            i18n.t_arg("pack-preview", "name", &packaging::package_name(&self.spec)),
+        ));
         egui::ScrollArea::vertical()
             .max_height(140.0)
             .show(ui, |ui| {
                 for c in &plan.copies {
-                    ui.monospace(format!("  {}", c.dest));
+                    ui.monospace(rtl::t(format!("  {}", c.dest)));
                 }
                 if self.spec.with_fomod_info {
                     ui.monospace("  fomod/info.xml");
@@ -204,20 +218,26 @@ impl PackageWindow {
                 for u in &plan.unknown {
                     ui.colored_label(
                         egui::Color32::from_rgb(200, 60, 60),
-                        i18n.t_arg("pack-unknown", "file", &u.display().to_string()),
+                        rtl::v(
+                            ui,
+                            i18n.t_arg("pack-unknown", "file", &u.display().to_string()),
+                        ),
                     );
                 }
             });
         for note in &plan.notes {
             ui.add(
-                egui::Label::new(egui::RichText::new(format!("• {}", i18n.t(note))).small()).wrap(),
+                egui::Label::new(
+                    egui::RichText::new(rtl::v(ui, format!("• {}", i18n.t(note)))).small(),
+                )
+                .wrap(),
             );
         }
         ui.separator();
         ui.horizontal(|ui| {
             let can = !plan.copies.is_empty();
             if ui
-                .add_enabled(can, egui::Button::new(i18n.t("pack-build")))
+                .add_enabled(can, egui::Button::new(rtl::t(i18n.t("pack-build"))))
                 .clicked()
             {
                 let desc = if self.description.trim().is_empty() {
@@ -252,12 +272,12 @@ impl PackageWindow {
                 }
             }
             if let Some(z) = &self.last_zip
-                && ui.button(i18n.t("pack-open-folder")).clicked()
+                && ui.button(rtl::t(i18n.t("pack-open-folder"))).clicked()
                 && let Some(dir) = z.parent()
             {
                 crate::fonts::open_url(&dir.display().to_string());
             }
-            if ui.button(i18n.t("btn-close")).clicked() {
+            if ui.button(rtl::t(i18n.t("btn-close"))).clicked() {
                 outcome = Outcome::Close;
             }
         });
@@ -267,7 +287,7 @@ impl PackageWindow {
             } else {
                 ui.visuals().text_color()
             };
-            ui.add(egui::Label::new(egui::RichText::new(msg).color(color)).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, msg)).color(color)).wrap());
         }
         outcome
     }

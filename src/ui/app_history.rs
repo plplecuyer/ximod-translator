@@ -3,6 +3,7 @@
 //! mod's dictionary when it is saved; the Historique window (Outils), the
 //! Historique tab of the edit window and the returns to an earlier version.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::HashMap;
 
@@ -114,10 +115,27 @@ impl XimodApp {
                 .t_arg(k.i18n_key(), "name", e.arg.as_deref().unwrap_or("")),
             None => e.op.clone(),
         };
-        if e.u {
+        let name = if e.u {
             self.i18n.t_arg("op-undo-entry", "op", &name)
         } else {
             name
+        };
+        // The column, when it is not the translation (format 5).
+        match e.var.as_deref() {
+            None => name,
+            Some(crate::history::VAR_PERSO) => {
+                self.i18n.dash(&name, &self.i18n.t("history-col-perso"))
+            }
+            Some(crate::history::VAR_PERSO_ON) => {
+                self.i18n.dash(&name, &self.i18n.t("history-col-perso-on"))
+            }
+            Some(crate::history::VAR_TAGS) => {
+                self.i18n.dash(&name, &self.i18n.t("history-col-tags"))
+            }
+            Some(crate::history::VAR_NOTE) => {
+                self.i18n.dash(&name, &self.i18n.t("history-col-note"))
+            }
+            Some(v) => self.i18n.dash(&name, v),
         }
     }
 
@@ -207,6 +225,28 @@ impl XimodApp {
         n
     }
 
+    /// « Revenir à cette version » of an entry about Perso, a variant or
+    /// the tags (format 5): the value put back, one undoable operation.
+    fn history_apply_var(&mut self, line: usize, var: &str, value: &str) -> usize {
+        self.close_edit_session();
+        let active = self.active;
+        let Some(doc) = self.docs.get_mut(active) else {
+            return 0;
+        };
+        let Some(e) = doc.tm.entries.get(line) else {
+            return 0;
+        };
+        let before = vec![(line, EntryState::capture(e))];
+        crate::history::set_var(&mut doc.tm.entries[line], var, value);
+        let op = op_from_before(OpKind::History, &before, &mut doc.tm.entries);
+        let n = op.changes.len();
+        let touched = op.touched();
+        doc.undo.push(op);
+        self.pinned_rows.extend(touched.iter().copied());
+        self.refresh_anomaly_lines(&touched);
+        n
+    }
+
     /// « Revenir à la traduction précédente » on `lines` (Ctrl+Alt+Z): each
     /// takes the translation and status it had before its last change in
     /// the history; lines without one are counted.
@@ -260,7 +300,10 @@ impl XimodApp {
             });
             return;
         }
-        let n = self.history_apply(vec![(line, entry.a.clone(), entry.sa.clone())]);
+        let n = match &entry.var {
+            Some(var) => self.history_apply_var(line, var, &entry.a),
+            None => self.history_apply(vec![(line, entry.a.clone(), entry.sa.clone())]),
+        };
         self.status = self.i18n.t_arg(
             "history-restored",
             "n",
@@ -280,13 +323,13 @@ impl XimodApp {
         let (yes, no) = (self.i18n.t("history-restore"), self.i18n.t("btn-cancel"));
         let text = self.i18n.t("history-source-changed");
         let mut choice = None;
-        egui::Window::new(self.i18n.t("history-restore"))
+        egui::Window::new(rtl::t(self.i18n.t("history-restore")))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(text);
+                ui.label(rtl::v(ui, text));
                 ui.add_space(8.0);
                 let (p, c) = super::confirm_buttons(ui, &yes, &no);
                 if p {
@@ -581,12 +624,20 @@ impl XimodApp {
         let mut do_prev = false;
         let mut do_export = false;
         ui.horizontal(|ui| {
-            ui.strong(&lines_l);
-            ui.radio_value(&mut self.history_win.scope, HistScope::Line, &line_l);
-            ui.radio_value(&mut self.history_win.scope, HistScope::Selection, &sel_l);
-            ui.radio_value(&mut self.history_win.scope, HistScope::All, &all_l);
+            ui.strong(rtl::v(ui, &lines_l));
+            ui.radio_value(
+                &mut self.history_win.scope,
+                HistScope::Line,
+                rtl::t(&line_l),
+            );
+            ui.radio_value(
+                &mut self.history_win.scope,
+                HistScope::Selection,
+                rtl::t(&sel_l),
+            );
+            ui.radio_value(&mut self.history_win.scope, HistScope::All, rtl::t(&all_l));
             ui.add_space(16.0);
-            ui.label(&op_l);
+            ui.label(rtl::v(ui, &op_l));
             let cur = self
                 .history_win
                 .op
@@ -595,11 +646,15 @@ impl XimodApp {
                 .map(|(_, n)| n.clone())
                 .unwrap_or_else(|| op_all.clone());
             egui::ComboBox::from_id_salt("ximod-history-op")
-                .selected_text(cur)
+                .selected_text(rtl::t(cur))
                 .show_field(ui, |ui| {
-                    ui.selectable_value(&mut self.history_win.op, None, &op_all);
+                    ui.selectable_value(&mut self.history_win.op, None, rtl::t(&op_all));
                     for (code, name) in &op_names {
-                        ui.selectable_value(&mut self.history_win.op, Some(code.clone()), name);
+                        ui.selectable_value(
+                            &mut self.history_win.op,
+                            Some(code.clone()),
+                            rtl::t(name),
+                        );
                     }
                 });
         });
@@ -620,7 +675,7 @@ impl XimodApp {
             .header(row_h, |mut h| {
                 for c in &cols {
                     h.col(|ui| {
-                        ui.strong(c);
+                        ui.strong(rtl::v(ui, c));
                     });
                 }
             })
@@ -629,28 +684,36 @@ impl XimodApp {
                     let r = &shown[row.index()];
                     row.set_selected(selected == Some(r.idx));
                     row.col(|ui| {
-                        ui.add(egui::Label::new(&r.time).selectable(false));
+                        ui.add(egui::Label::new(rtl::v(ui, &r.time)).selectable(false));
                     });
                     row.col(|ui| {
-                        let mut text = egui::RichText::new(&r.line);
+                        let mut text = egui::RichText::new(rtl::t(&r.line));
                         if r.differs {
                             text = text.color(ui.visuals().warn_fg_color);
                         }
-                        let resp = ui.add(egui::Label::new(text).truncate().selectable(false));
+                        let resp = ui.add(
+                            egui::Label::new(rtl::v(ui, text))
+                                .truncate()
+                                .selectable(false),
+                        );
                         if r.differs {
-                            resp.on_hover_text(&differs_l);
+                            resp.on_hover_text(rtl::tip(&differs_l));
                         }
                     });
                     row.col(|ui| {
                         let t = crate::ui::bidi::line_text(ui, &r.before, tgt_rtl);
-                        ui.add(egui::Label::new(t).truncate().selectable(false));
+                        ui.add(egui::Label::new(rtl::v(ui, t)).truncate().selectable(false));
                     });
                     row.col(|ui| {
                         let t = crate::ui::bidi::line_text(ui, &r.after, tgt_rtl);
-                        ui.add(egui::Label::new(t).truncate().selectable(false));
+                        ui.add(egui::Label::new(rtl::v(ui, t)).truncate().selectable(false));
                     });
                     row.col(|ui| {
-                        ui.add(egui::Label::new(&r.op).truncate().selectable(false));
+                        ui.add(
+                            egui::Label::new(rtl::v(ui, &r.op))
+                                .truncate()
+                                .selectable(false),
+                        );
                     });
                     if row.response().clicked() {
                         clicked = Some(r.idx);
@@ -659,40 +722,40 @@ impl XimodApp {
             });
         ui.add_space(6.0);
         if let Some(d) = &detail {
-            ui.label(egui::RichText::new(d).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, d)).weak());
         }
-        ui.label(egui::RichText::new(&file_note).weak().small());
+        ui.label(egui::RichText::new(rtl::v(ui, &file_note)).weak().small());
         if let Some(n) = &disabled_note {
-            ui.label(egui::RichText::new(n).weak().small());
+            ui.label(egui::RichText::new(rtl::v(ui, n)).weak().small());
         }
         if let Some(m) = &self.history_win.message {
-            ui.label(egui::RichText::new(m).small());
+            ui.label(egui::RichText::new(rtl::v(ui, m)).small());
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
                     selected.is_some(),
-                    egui::Button::new(egui::RichText::new(&restore_l).strong()),
+                    egui::Button::new(egui::RichText::new(rtl::t(&restore_l)).strong()),
                 )
                 .clicked()
             {
                 do_restore = true;
             }
             if ui
-                .add_enabled(n_sel > 0, egui::Button::new(&prev_l))
+                .add_enabled(n_sel > 0, egui::Button::new(rtl::t(&prev_l)))
                 .clicked()
             {
                 do_prev = true;
             }
             if ui
-                .add_enabled(!shown.is_empty(), egui::Button::new(&export_l))
+                .add_enabled(!shown.is_empty(), egui::Button::new(rtl::t(&export_l)))
                 .clicked()
             {
                 do_export = true;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(&close_l).clicked() {
+                if ui.button(rtl::t(&close_l)).clicked() {
                     close = true;
                 }
             });
@@ -764,13 +827,15 @@ impl XimodApp {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        self.history_win.message = Some(match std::fs::write(&path, csv) {
-            Ok(()) => self.i18n.t_args(
-                "history-exported",
-                &[("n", &entries.len().to_string()), ("file", &file)],
-            ),
-            Err(e) => self.i18n.t_arg("err-save", "error", &e.to_string()),
-        });
+        self.history_win.message = Some(
+            match std::fs::write(&path, crate::i18n::strip_isolates(&csv).as_bytes()) {
+                Ok(()) => self.i18n.t_args(
+                    "history-exported",
+                    &[("n", &entries.len().to_string()), ("file", &file)],
+                ),
+                Err(e) => self.i18n.t_arg("err-save", "error", &e.to_string()),
+            },
+        );
     }
 
     /// The Historique tab of the edit window: the entries of the line, most
@@ -787,7 +852,7 @@ impl XimodApp {
         let source = e.source.clone();
         let entries: Vec<Entry> = self.docs[active].history.of_key(&key).cloned().collect();
         if entries.is_empty() {
-            ui.label(egui::RichText::new(self.i18n.t("history-none")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("history-none"))).weak());
             return;
         }
         let restore_l = self.i18n.t("history-restore");
@@ -801,22 +866,26 @@ impl XimodApp {
                 for h in &entries {
                     ui.horizontal(|ui| {
                         let differs = !h.s.is_empty() && h.s != source;
-                        let mut time = egui::RichText::new(self.history_time(h)).small();
+                        let mut time = egui::RichText::new(rtl::t(self.history_time(h))).small();
                         if differs {
                             time = time.color(ui.visuals().warn_fg_color);
                         }
-                        let r = ui.label(time);
+                        let r = ui.label(rtl::v(ui, time));
                         if differs {
-                            r.on_hover_text(&differs_l);
+                            r.on_hover_text(rtl::tip(&differs_l));
                         }
-                        ui.label(egui::RichText::new(self.history_op_label(h)).small().weak());
-                        if ui.small_button(&restore_l).clicked() {
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, self.history_op_label(h)))
+                                .small()
+                                .weak(),
+                        );
+                        if ui.small_button(rtl::t(&restore_l)).clicked() {
                             pick = Some(h.clone());
                         }
                         let after = if h.a.is_empty() { &empty_l } else { &h.a };
                         let shown = crate::ui::bidi::line_text(ui, after, tgt_rtl);
-                        ui.add(egui::Label::new(shown).truncate())
-                            .on_hover_text(after);
+                        ui.add(egui::Label::new(rtl::v(ui, shown)).truncate())
+                            .on_hover_text(rtl::tip(after));
                     });
                 }
             });

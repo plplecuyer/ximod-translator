@@ -3,6 +3,7 @@
 //! relecture) as undoable operations, and the dialog Fichier ▸ Charger dans
 //! la relecture….
 
+use crate::ui::rtl;
 use std::path::PathBuf;
 
 use eframe::egui;
@@ -167,7 +168,7 @@ impl XimodApp {
             .is_some_and(|(_, p)| !p.changes.is_empty());
         let mut browse = false;
         let mut decided: Option<bool> = None;
-        egui::Window::new(title)
+        egui::Window::new(rtl::t(title))
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -178,44 +179,44 @@ impl XimodApp {
                     .num_columns(2)
                     .spacing([12.0, 8.0])
                     .show(ui, |ui| {
-                        ui.label(&file_l);
+                        ui.label(rtl::v(ui, &file_l));
                         ui.horizontal(|ui| {
                             ui.add(egui::TextEdit::singleline(&mut dlg.path).desired_width(480.0));
-                            if ui.button(&browse_l).clicked() {
+                            if ui.button(rtl::t(&browse_l)).clicked() {
                                 browse = true;
                             }
                         });
                         ui.end_row();
-                        ui.label(&match_l);
+                        ui.label(rtl::v(ui, &match_l));
                         ui.horizontal(|ui| {
-                            ui.radio_value(&mut dlg.opts.matching, Match::Record, &m_rec);
-                            ui.radio_value(&mut dlg.opts.matching, Match::Text, &m_text);
+                            ui.radio_value(&mut dlg.opts.matching, Match::Record, rtl::t(&m_rec));
+                            ui.radio_value(&mut dlg.opts.matching, Match::Text, rtl::t(&m_text));
                         });
                         ui.end_row();
                         ui.label("");
                         ui.vertical(|ui| {
-                            ui.checkbox(&mut dlg.opts.only_diff, &only_l);
-                            ui.checkbox(&mut dlg.opts.overwrite, &over_l);
+                            ui.checkbox(&mut dlg.opts.only_diff, rtl::t(&only_l));
+                            ui.checkbox(&mut dlg.opts.overwrite, rtl::t(&over_l));
                         });
                         ui.end_row();
                     });
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(&preview_l).strong());
+                ui.label(egui::RichText::new(rtl::v(ui, &preview_l)).strong());
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     match &preview {
                         Some(Ok((a, b))) => {
-                            ui.label(a);
-                            ui.label(egui::RichText::new(b).weak());
+                            ui.label(rtl::v(ui, a));
+                            ui.label(egui::RichText::new(rtl::v(ui, b)).weak());
                         }
                         Some(Err(e)) => {
-                            ui.colored_label(ui.visuals().error_fg_color, e);
+                            ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
                         }
                         None => {
                             ui.label(egui::RichText::new("—").weak());
                         }
                     }
-                    ui.label(egui::RichText::new(&note_l).weak().small());
+                    ui.label(egui::RichText::new(rtl::v(ui, &note_l)).weak().small());
                 });
                 ui.add_space(8.0);
                 // Charger needs something to load; Annuler is always there.
@@ -228,12 +229,12 @@ impl XimodApp {
                 ui.horizontal(|ui| {
                     let load = ui.add_enabled(
                         can_load,
-                        egui::Button::new(egui::RichText::new(&load_l).strong()),
+                        egui::Button::new(egui::RichText::new(rtl::t(&load_l)).strong()),
                     );
                     if (load.clicked() || enter) && can_load {
                         decided = Some(true);
                     }
-                    if ui.button(&cancel_l).clicked() || esc {
+                    if ui.button(rtl::t(&cancel_l)).clicked() || esc {
                         decided = Some(false);
                     }
                 });
@@ -313,6 +314,8 @@ impl XimodApp {
                 doc: active,
                 before: vec![(idx, EntryState::capture(e))],
                 review: true,
+                perso: false,
+                variant: None,
             });
         }
     }

@@ -72,13 +72,70 @@ pub struct Entry {
     pub rb: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ra: Option<String>,
+    /// The column the entry is about when it is not the translation
+    /// (format 5, R-F5-06): a variant's name, [`VAR_PERSO`],
+    /// [`VAR_PERSO_ON`] or [`VAR_TAGS`]; `b` and `a` then hold its value
+    /// before and after.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub var: Option<String>,
+}
+
+/// The Perso text (B-26) in [`Entry::var`].
+pub const VAR_PERSO: &str = "@perso";
+/// « Perso utilisée » (B-26): `b` and `a` are `0` or `1`.
+pub const VAR_PERSO_ON: &str = "@perso-on";
+/// The tags of the line (B-24): `b` and `a` are the tags joined by
+/// [`TAG_SEP`].
+pub const VAR_TAGS: &str = "@tags";
+/// The user's note of the line (B-24).
+pub const VAR_NOTE: &str = "@note";
+/// Between two tags in an entry (a tag never contains it, R-B24-01).
+pub const TAG_SEP: &str = "; ";
+
+/// The values of a line's columns besides the translation, by
+/// [`Entry::var`] name, from its format-5 data.
+fn var_values(d: &crate::tm::LineData) -> std::collections::BTreeMap<String, String> {
+    let mut m: std::collections::BTreeMap<String, String> = d.variants.clone();
+    m.insert(VAR_PERSO.to_string(), d.perso.clone());
+    m.insert(
+        VAR_PERSO_ON.to_string(),
+        if d.perso_on { "1" } else { "0" }.to_string(),
+    );
+    m.insert(VAR_TAGS.to_string(), d.tags.join(TAG_SEP));
+    m.insert(VAR_NOTE.to_string(), d.note.clone());
+    m
+}
+
+/// Put back the value of a column besides the translation (« Revenir à
+/// cette version » of an entry with a [`Entry::var`]).
+pub fn set_var(e: &mut TmEntry, var: &str, value: &str) {
+    match var {
+        VAR_PERSO => e.perso = value.to_string(),
+        VAR_NOTE => e.note = value.to_string(),
+        VAR_PERSO_ON => e.perso_on = value == "1",
+        VAR_TAGS => {
+            e.tags = value
+                .split(TAG_SEP)
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .collect()
+        }
+        name if value.is_empty() => {
+            e.variants.remove(name);
+        }
+        name => {
+            e.variants.insert(name.to_string(), value.to_string());
+            e.variants_stale.retain(|s| s != name);
+        }
+    }
 }
 
 impl Entry {
     /// Whether the entry records a change of the translation or the status
     /// (not of the review alone).
     pub fn changes_translation(&self) -> bool {
-        self.b != self.a || self.sb != self.sa
+        self.var.is_none() && (self.b != self.a || self.sb != self.sa)
     }
 }
 
@@ -129,24 +186,54 @@ pub fn entries_of(ev: &LogEvent, lines: &[TmEntry]) -> Vec<Entry> {
         };
         let (sb, sa) = (status_key(&c.before), status_key(&c.after));
         let review = c.before.review != c.after.review;
-        if c.before.trans == c.after.trans && sb == sa && !review {
+        if c.before.trans != c.after.trans || sb != sa || review {
+            out.push(Entry {
+                t: t.clone(),
+                k: key_of(e),
+                s: e.source.clone(),
+                b: c.before.trans.clone(),
+                a: c.after.trans.clone(),
+                sb: sb.clone(),
+                sa: sa.clone(),
+                p: c.after.prov.clone(),
+                op: ev.kind.code().to_string(),
+                arg: ev.label_arg.clone(),
+                u: ev.undo,
+                rb: review.then(|| c.before.review.clone()),
+                ra: review.then(|| c.after.review.clone()),
+                var: None,
+            });
+        }
+        // Perso, the variants and the tags, one entry per column changed
+        // (format 5, R-F5-06).
+        if c.before.data == c.after.data {
             continue;
         }
-        out.push(Entry {
-            t: t.clone(),
-            k: key_of(e),
-            s: e.source.clone(),
-            b: c.before.trans.clone(),
-            a: c.after.trans.clone(),
-            sb,
-            sa,
-            p: c.after.prov.clone(),
-            op: ev.kind.code().to_string(),
-            arg: ev.label_arg.clone(),
-            u: ev.undo,
-            rb: review.then(|| c.before.review.clone()),
-            ra: review.then(|| c.after.review.clone()),
-        });
+        let (vb, va) = (var_values(&c.before.data), var_values(&c.after.data));
+        let names: std::collections::BTreeSet<&String> = vb.keys().chain(va.keys()).collect();
+        for name in names {
+            let b = vb.get(name).cloned().unwrap_or_default();
+            let a = va.get(name).cloned().unwrap_or_default();
+            if b == a {
+                continue;
+            }
+            out.push(Entry {
+                t: t.clone(),
+                k: key_of(e),
+                s: e.source.clone(),
+                b,
+                a,
+                sb: sb.clone(),
+                sa: sa.clone(),
+                p: String::new(),
+                op: ev.kind.code().to_string(),
+                arg: ev.label_arg.clone(),
+                u: ev.undo,
+                rb: None,
+                ra: None,
+                var: Some(name.clone()),
+            });
+        }
     }
     out
 }
@@ -394,6 +481,64 @@ mod tests {
         assert!(!r[0].changes_translation());
     }
 
+    /// R-F5-06: a change of a variant, of Perso or of the tags leaves one
+    /// entry per column, which is not a change of the translation; going
+    /// back to it puts the value back.
+    #[test]
+    fn variants_perso_and_tags_have_their_entries() {
+        let mut es = vec![line("INFO", 1, "I'm ready.")];
+        es[0].trans = "Je suis prêt.".into();
+        let before = EntryState::capture(&es[0]);
+        let mut after = before.clone();
+        after
+            .data
+            .variants
+            .insert("Nora".into(), "Je suis prête.".into());
+        after.data.perso = "Paré.".into();
+        after.data.perso_on = true;
+        after.data.tags = vec!["à relire".into(), "lot 2".into()];
+        let ev = LogEvent {
+            secs: 0,
+            kind: OpKind::Edit,
+            label_arg: None,
+            undo: false,
+            changes: vec![Change {
+                idx: 0,
+                before,
+                after,
+            }],
+        };
+        let r = entries_of(&ev, &es);
+        let vars: Vec<&str> = r.iter().filter_map(|e| e.var.as_deref()).collect();
+        assert_eq!(vars, ["@perso", "@perso-on", "@tags", "Nora"]);
+        assert_eq!(r.len(), 4, "the translation did not change");
+        assert!(r.iter().all(|e| !e.changes_translation()));
+        let tags = r
+            .iter()
+            .find(|e| e.var.as_deref() == Some(VAR_TAGS))
+            .unwrap();
+        assert_eq!(tags.a, "à relire; lot 2");
+        let mut l = es[0].clone();
+        for e in &r {
+            set_var(&mut l, e.var.as_deref().unwrap(), &e.a);
+        }
+        assert_eq!(l.variants["Nora"], "Je suis prête.");
+        assert_eq!((l.perso.as_str(), l.perso_on), ("Paré.", true));
+        assert_eq!(l.tags, ["à relire", "lot 2"]);
+        for e in &r {
+            set_var(&mut l, e.var.as_deref().unwrap(), &e.b);
+        }
+        assert_eq!(crate::tm::LineData::of(&l), crate::tm::LineData::default());
+        // The JSON Lines keep the column; an older line reads without it.
+        let j = serde_json::to_string(&r[3]).unwrap();
+        assert!(j.contains(r#""var":"Nora""#), "{j}");
+        let old: Entry = serde_json::from_str(
+            r#"{"t":"2026-10-24T10:00:00","k":["INFO","NAM1",1,"",1],"b":"","a":"x","sb":"","sa":"","op":"edit"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.var, None);
+    }
+
     #[test]
     fn file_append_only_and_bounded() {
         let dir = std::env::temp_dir().join(format!("ximod-hist-{}", std::process::id()));
@@ -414,6 +559,7 @@ mod tests {
             u: false,
             rb: None,
             ra: None,
+            var: None,
         };
         let a: Vec<Entry> = (0..700).map(mk).collect();
         let b: Vec<Entry> = (700..1200).map(mk).collect();
@@ -460,6 +606,7 @@ mod tests {
             u: false,
             rb: None,
             ra: None,
+            var: None,
         };
         let csv = to_csv(&[&e], &["a".into()], |_| "Saisie".into());
         assert!(csv.contains("\"Le \"\"chapeau\"\"\""));

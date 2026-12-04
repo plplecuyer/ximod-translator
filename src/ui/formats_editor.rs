@@ -6,6 +6,7 @@
 //! A structured format (D-08, figure B.5) has a type and a table of its
 //! fields — resolution and value — instead of the line expression.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use eframe::egui;
 
@@ -182,16 +183,16 @@ impl FormatsEditor {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.set_width(230.0);
-                    ui.label(egui::RichText::new(i18n.t("formats-list")).strong());
+                    ui.label(egui::RichText::new(rtl::v(ui, i18n.t("formats-list"))).strong());
                     ui.horizontal(|ui| {
-                        if ui.button(i18n.t("formats-new")).clicked() && self.commit(i18n) {
+                        if ui.button(rtl::t(i18n.t("formats-new"))).clicked() && self.commit(i18n) {
                             let id = self.formats.free_id("format");
                             let name = i18n.t("formats-new-name");
                             self.formats.formats.push(TextFormat::new_user(&id, &name));
                             self.dirty = true;
                             self.select(self.formats.formats.len() - 1);
                         }
-                        if ui.button(i18n.t("formats-duplicate")).clicked()
+                        if ui.button(rtl::t(i18n.t("formats-duplicate"))).clicked()
                             && self.commit(i18n)
                             && let Some(src) = self.formats.formats.get(self.selected).cloned()
                         {
@@ -205,7 +206,10 @@ impl FormatsEditor {
                             self.select(self.formats.formats.len() - 1);
                         }
                         if ui
-                            .add_enabled(!is_builtin, egui::Button::new(i18n.t("formats-delete")))
+                            .add_enabled(
+                                !is_builtin,
+                                egui::Button::new(rtl::t(i18n.t("formats-delete"))),
+                            )
                             .clicked()
                         {
                             self.formats.formats.remove(self.selected);
@@ -225,11 +229,14 @@ impl FormatsEditor {
                                     f.name.clone()
                                 };
                                 let text = if f.builtin {
-                                    egui::RichText::new(label).weak()
+                                    egui::RichText::new(rtl::t(label)).weak()
                                 } else {
-                                    egui::RichText::new(label)
+                                    egui::RichText::new(rtl::t(label))
                                 };
-                                if ui.selectable_label(self.selected == i, text).clicked() {
+                                if ui
+                                    .selectable_label(self.selected == i, rtl::t(text))
+                                    .clicked()
+                                {
                                     pick = Some(i);
                                 }
                             }
@@ -247,7 +254,9 @@ impl FormatsEditor {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
                 if is_builtin {
-                    ui.label(egui::RichText::new(i18n.t("formats-builtin-hint")).weak());
+                    ui.label(
+                        egui::RichText::new(rtl::v(ui, i18n.t("formats-builtin-hint"))).weak(),
+                    );
                     ui.add_space(4.0);
                 }
                 ui.add_enabled_ui(!is_builtin, |ui| {
@@ -255,28 +264,28 @@ impl FormatsEditor {
                         .num_columns(2)
                         .spacing([12.0, 6.0])
                         .show(ui, |ui| {
-                            ui.label(i18n.t("formats-name"));
+                            ui.label(rtl::v(ui, i18n.t("formats-name")));
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.draft.name)
                                     .desired_width(ui.available_width() - 8.0),
                             );
                             ui.end_row();
-                            ui.label(i18n.t("formats-id"));
-                            ui.label(egui::RichText::new(&self.draft.id).monospace());
+                            ui.label(rtl::v(ui, i18n.t("formats-id")));
+                            ui.label(egui::RichText::new(rtl::v(ui, &self.draft.id)).monospace());
                             ui.end_row();
-                            ui.label(i18n.t("fmt-kind"));
+                            ui.label(rtl::v(ui, i18n.t("fmt-kind")));
                             let before = self.draft.kind.clone();
                             egui::ComboBox::from_id_salt("ximod-format-kind")
-                                .selected_text(
+                                .selected_text(rtl::t(
                                     i18n.t(&format!("fmt-kind-{}", kind_of(&self.draft))),
-                                )
+                                ))
                                 .width(200.0)
                                 .show_field(ui, |ui| {
                                     for k in KINDS {
                                         ui.selectable_value(
                                             &mut self.draft.kind,
                                             k.to_string(),
-                                            i18n.t(&format!("fmt-kind-{k}")),
+                                            rtl::t(i18n.t(&format!("fmt-kind-{k}"))),
                                         );
                                     }
                                 });
@@ -290,7 +299,7 @@ impl FormatsEditor {
                                 }
                             }
                             ui.end_row();
-                            ui.label(i18n.t("formats-patterns"));
+                            ui.label(rtl::v(ui, i18n.t("formats-patterns")));
                             ui.add(
                                 egui::TextEdit::multiline(&mut self.patterns)
                                     .desired_rows(3)
@@ -298,7 +307,7 @@ impl FormatsEditor {
                                     .font(egui::TextStyle::Monospace),
                             );
                             ui.end_row();
-                            ui.label(i18n.t("formats-encoding"));
+                            ui.label(rtl::v(ui, i18n.t("formats-encoding")));
                             combo(
                                 ui,
                                 "enc",
@@ -306,10 +315,10 @@ impl FormatsEditor {
                                 &crate::textfmt::ENCODINGS,
                             );
                             ui.end_row();
-                            ui.label(i18n.t("formats-newline"));
+                            ui.label(rtl::v(ui, i18n.t("formats-newline")));
                             combo(ui, "nl", &mut self.draft.newline, &crate::textfmt::NEWLINES);
                             ui.end_row();
-                            ui.label(i18n.t("formats-lang-in-name"));
+                            ui.label(rtl::v(ui, i18n.t("formats-lang-in-name")));
                             combo(
                                 ui,
                                 "lang",
@@ -318,7 +327,7 @@ impl FormatsEditor {
                             );
                             ui.end_row();
                             if self.draft.is_line() {
-                                ui.label(i18n.t("formats-line"));
+                                ui.label(rtl::v(ui, i18n.t("formats-line")));
                                 ui.add(
                                     egui::TextEdit::multiline(&mut self.draft.line)
                                         .desired_rows(2)
@@ -326,17 +335,17 @@ impl FormatsEditor {
                                         .font(egui::TextStyle::Monospace),
                                 );
                                 ui.end_row();
-                                ui.label(i18n.t("formats-escape"));
+                                ui.label(rtl::v(ui, i18n.t("formats-escape")));
                                 combo(ui, "esc", &mut self.draft.escape, &crate::textfmt::ESCAPES);
                                 ui.end_row();
                                 ui.label("");
                                 ui.checkbox(
                                     &mut self.draft.skip_empty,
-                                    i18n.t("formats-skip-empty"),
+                                    rtl::t(i18n.t("formats-skip-empty")),
                                 );
                                 ui.end_row();
                             } else if self.draft.kind == "csv" {
-                                ui.label(i18n.t("fmt-separator"));
+                                ui.label(rtl::v(ui, i18n.t("fmt-separator")));
                                 ui.horizontal(|ui| {
                                     ui.add(
                                         egui::TextEdit::singleline(&mut self.draft.separator)
@@ -344,7 +353,10 @@ impl FormatsEditor {
                                             .desired_width(50.0)
                                             .font(egui::TextStyle::Monospace),
                                     );
-                                    ui.checkbox(&mut self.draft.header, i18n.t("fmt-header"));
+                                    ui.checkbox(
+                                        &mut self.draft.header,
+                                        rtl::t(i18n.t("fmt-header")),
+                                    );
                                 });
                                 ui.end_row();
                             }
@@ -356,17 +368,20 @@ impl FormatsEditor {
                 });
                 ui.add_space(6.0);
                 ui.label(
-                    egui::RichText::new(i18n.t(if self.draft.is_line() {
-                        "formats-line-hint"
-                    } else {
-                        "fmt-resolutions-hint"
-                    }))
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        i18n.t(if self.draft.is_line() {
+                            "formats-line-hint"
+                        } else {
+                            "fmt-resolutions-hint"
+                        }),
+                    ))
                     .weak()
                     .small(),
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button(i18n.t("formats-test")).clicked() {
+                    if ui.button(rtl::t(i18n.t("formats-test"))).clicked() {
                         self.draft.patterns = self
                             .patterns
                             .lines()
@@ -450,23 +465,23 @@ impl FormatsEditor {
                     if ui
                         .add_enabled(
                             !is_builtin || self.dirty,
-                            egui::Button::new(i18n.t("btn-save")),
+                            egui::Button::new(rtl::t(i18n.t("btn-save"))),
                         )
                         .clicked()
                     {
                         self.save(i18n);
                     }
-                    if ui.button(i18n.t("btn-close")).clicked() {
+                    if ui.button(rtl::t(i18n.t("btn-close"))).clicked() {
                         close = true;
                     }
                 });
                 if let Some(e) = &self.error {
                     ui.add_space(4.0);
-                    ui.colored_label(ui.visuals().error_fg_color, e);
+                    ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
                 }
                 if let Some(m) = &self.message {
                     ui.add_space(4.0);
-                    ui.add(egui::Label::new(egui::RichText::new(m).small()).wrap());
+                    ui.add(egui::Label::new(egui::RichText::new(rtl::v(ui, m)).small()).wrap());
                 }
             });
         });
@@ -493,14 +508,14 @@ fn kind_of(f: &TextFormat) -> &str {
 fn fields_table(ui: &mut egui::Ui, i18n: &I18n, f: &mut TextFormat) {
     let kind = f.kind.clone();
     let fields = f.fields.get_or_insert_with(|| Fields::blank(&kind));
-    ui.label(egui::RichText::new(i18n.t("import-fields")).strong());
+    ui.label(egui::RichText::new(rtl::v(ui, i18n.t("import-fields"))).strong());
     egui::Grid::new("ximod-format-fields")
         .num_columns(3)
         .striped(true)
         .spacing([10.0, 4.0])
         .show(ui, |ui| {
             for name in FIELD_NAMES {
-                ui.label(i18n.t(&format!("fmt-field-{name}")));
+                ui.label(rtl::v(ui, i18n.t(&format!("fmt-field-{name}"))));
                 let choices = Fields::choices(&kind, name);
                 let mut cur = fields.get(name).cloned();
                 let shown = match &cur {
@@ -509,7 +524,7 @@ fn fields_table(ui: &mut egui::Ui, i18n: &I18n, f: &mut TextFormat) {
                 };
                 let mut by = cur.as_ref().map(|r| r.by.clone()).unwrap_or_default();
                 egui::ComboBox::from_id_salt(format!("ximod-format-by-{name}"))
-                    .selected_text(shown)
+                    .selected_text(rtl::t(shown))
                     .width(170.0)
                     .show_field(ui, |ui| {
                         if name != "text" {
@@ -520,7 +535,7 @@ fn fields_table(ui: &mut egui::Ui, i18n: &I18n, f: &mut TextFormat) {
                             ui.selectable_value(
                                 &mut by,
                                 b.to_string(),
-                                i18n.t(&format!("fmt-by-{b}")),
+                                rtl::t(i18n.t(&format!("fmt-by-{b}"))),
                             );
                         }
                     });
@@ -546,7 +561,10 @@ fn fields_table(ui: &mut egui::Ui, i18n: &I18n, f: &mut TextFormat) {
                         );
                         if name == "id" && r.by == "property" {
                             let mut auto = r.otherwise == "auto";
-                            if ui.checkbox(&mut auto, i18n.t("fmt-else-auto")).changed() {
+                            if ui
+                                .checkbox(&mut auto, rtl::t(i18n.t("fmt-else-auto")))
+                                .changed()
+                            {
                                 r.otherwise = if auto { "auto".into() } else { String::new() };
                             }
                         }
@@ -554,12 +572,12 @@ fn fields_table(ui: &mut egui::Ui, i18n: &I18n, f: &mut TextFormat) {
                 });
                 ui.end_row();
                 if name == "text" {
-                    ui.label(egui::RichText::new(i18n.t("fmt-extract")).weak());
+                    ui.label(egui::RichText::new(rtl::v(ui, i18n.t("fmt-extract"))).weak());
                     ui.label("");
                     if let Some(r) = cur.as_mut() {
                         ui.add(
                             egui::TextEdit::singleline(&mut r.regex)
-                                .hint_text(EXTRACT_HINT)
+                                .hint_text(rtl::t(EXTRACT_HINT))
                                 .desired_width(250.0)
                                 .font(egui::TextStyle::Monospace),
                         );
@@ -575,11 +593,11 @@ fn fields_table(ui: &mut egui::Ui, i18n: &I18n, f: &mut TextFormat) {
 
 fn combo(ui: &mut egui::Ui, salt: &str, value: &mut String, choices: &[&str]) {
     egui::ComboBox::from_id_salt(format!("ximod-format-{salt}"))
-        .selected_text(value.as_str())
+        .selected_text(rtl::t(value.as_str()))
         .width(150.0)
         .show_field(ui, |ui| {
             for c in choices {
-                ui.selectable_value(value, c.to_string(), *c);
+                ui.selectable_value(value, c.to_string(), rtl::t(*c));
             }
         });
 }

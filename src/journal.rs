@@ -181,9 +181,13 @@ impl Journal {
         rows.truncate(MAX_ROWS);
         let id = self.next_id;
         self.next_id += 1;
+        // The entry keeps the isolation marks of the display (R-AR-02): the
+        // journal window shows it; what is written — the log here, the
+        // file and the clipboard of the window — is without them.
         let text = one_line(text);
         if self.trace {
             let doc_s = doc.unwrap_or("");
+            let text = crate::i18n::strip_isolates(&text);
             match level {
                 Level::Info => {
                     tracing::info!(target: "ximod_translator::journal", kind = kind.id(), doc = doc_s, "{text}")

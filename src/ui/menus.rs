@@ -15,6 +15,7 @@
 //! [`context_menu`] still chooses its side, egui pushing a menu that fits on
 //! no side back over the pointer.
 
+use crate::ui::rtl;
 use eframe::egui::{self, Pos2, Rect, RectAlign, Response, Ui, Vec2, WidgetText};
 
 /// A sub-menu entry « text ⏵ » of the menu `ui`. Disabled, it is a plain
@@ -26,10 +27,12 @@ pub fn submenu<R>(
     text: impl Into<WidgetText>,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    // In its visual order (B.5), once.
+    let text: WidgetText = text.into();
     if enabled {
-        ui.menu_button(text, add).inner
+        ui.menu_button(rtl::t(text), add).inner
     } else {
-        ui.add_enabled(false, egui::Button::new(text));
+        ui.add_enabled(false, egui::Button::new(rtl::t(text)));
         None
     }
 }
@@ -85,7 +88,7 @@ pub fn bar_menu<R>(
     title: impl Into<WidgetText>,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
-    ui.menu_button(title, add).inner
+    ui.menu_button(rtl::t(title.into()), add).inner
 }
 
 #[cfg(test)]

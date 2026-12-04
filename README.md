@@ -4,10 +4,10 @@ Outil de traduction de mods pour les jeux Bethesda — Morrowind, Oblivion (et
 Oblivion Remastered), Skyrim (LE et SE/AE), Fallout 3, Fallout: New Vegas,
 Fallout 4, Fallout 76 et Starfield — sous Windows, Linux et macOS. Compagnon de
 **XIMOD Architect**, écrit en **Rust** avec l'interface **egui**, traduit en
-33 langues d'interface ; il affiche les textes de droite à gauche (arabe,
-persan, hébreu…) et convertit le chinois simplifié et traditionnel.
+33 langues d'interface, dont l'arabe ; il affiche les textes de droite à
+gauche (arabe, persan, hébreu…) et convertit le chinois simplifié et traditionnel.
 
-Version courante : **0.5.1** (3 décembre 2026). Le détail des versions est dans
+Version courante : **0.6.0** (4 décembre 2026). Le détail des versions est dans
 [`CHANGELOG.md`](CHANGELOG.md) ; la documentation en ligne est le
 [wiki](../../wiki), en anglais ; le manuel complet, en français et en anglais,
 est livré dans `Manuals/` avec chaque paquet (**F1** dans l'application).
@@ -21,7 +21,9 @@ est livré dans `Manuals/` avec chaque paquet (**F1** dans l'application).
 - **Montre** chaque texte traduisible dans une grille avec un statut (À
   traduire, Validé, En attente, Traduit par similarité, Proposition modifiée,
   Personnalisé, Ignoré), des filtres, des compteurs, une colonne de relecture,
-  un historique et une annulation sans limite.
+  un historique et une annulation sans limite ; une colonne Perso, des
+  variantes par personnage (deux traductions publiées d'un même mod, chacune
+  vers sa sortie) et des étiquettes pour organiser le travail.
 - **Pré-remplit** la traduction depuis une pile de dictionnaires : la
   traduction du jeu lui-même (base vanilla construite depuis vos fichiers), les
   dictionnaires d'autres mods, votre dictionnaire personnel et le dictionnaire

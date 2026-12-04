@@ -3,6 +3,7 @@
 //! and the application of a matrix to the lines of a scope — one undoable
 //! operation, status kept, provenance « remplacement (<matrice>) ».
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use eframe::egui;
 
@@ -249,13 +250,13 @@ impl XimodApp {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.strong(t("replace-matrix"));
+                ui.strong(rtl::v(ui, t("replace-matrix")));
                 egui::ComboBox::from_id_salt("ximod-replace-matrix")
-                    .selected_text(current)
+                    .selected_text(rtl::t(current))
                     .width(260.0)
                     .show_field(ui, |ui| {
                         if ui
-                            .selectable_label(self.replace.matrix.is_none(), &none_label)
+                            .selectable_label(self.replace.matrix.is_none(), rtl::t(&none_label))
                             .clicked()
                         {
                             chosen = Some(None);
@@ -263,17 +264,17 @@ impl XimodApp {
                         for (l, m) in &self.replace.matrices {
                             let sel =
                                 self.replace.matrix.as_ref() == Some(&(l.clone(), m.name.clone()));
-                            if ui.selectable_label(sel, label_of(l, m)).clicked() {
+                            if ui.selectable_label(sel, rtl::t(label_of(l, m))).clicked() {
                                 chosen = Some(Some((l.clone(), m.name.clone())));
                             }
                         }
                     });
                 ui.add_space(12.0);
-                ui.strong(t("replace-direction"));
+                ui.strong(rtl::v(ui, t("replace-direction")));
                 ui.radio_value(
                     &mut self.replace.direction,
                     Direction::Direct,
-                    t("replace-direct"),
+                    rtl::t(t("replace-direct")),
                 );
                 let blocking = self
                     .replace
@@ -283,22 +284,26 @@ impl XimodApp {
                     self.replace.matrix.is_some() && blocking.is_none(),
                     egui::RadioButton::new(
                         self.replace.direction == Direction::Inverse,
-                        t("replace-inverse"),
+                        rtl::t(t("replace-inverse")),
                     ),
                 );
                 if r.clicked() {
                     self.replace.direction = Direction::Inverse;
                 }
                 if let Some(find) = &blocking {
-                    r.on_disabled_hover_text(self.i18n.t_arg(
+                    r.on_disabled_hover_text(rtl::tip(self.i18n.t_arg(
                         "replace-matrix-no-inverse",
                         "find",
                         find,
-                    ));
+                    )));
                 }
             });
             if self.replace.matrix.is_none() {
-                ui.label(egui::RichText::new(t("replace-matrix-hint")).weak().small());
+                ui.label(
+                    egui::RichText::new(rtl::v(ui, t("replace-matrix-hint")))
+                        .weak()
+                        .small(),
+                );
                 return;
             }
             match &self.replace.matrix_preview {
@@ -306,26 +311,32 @@ impl XimodApp {
                     let (n, e) = p.error.clone().unwrap_or_default();
                     ui.colored_label(
                         ui.visuals().error_fg_color,
-                        self.i18n.t_args(
-                            "matrices-rule-error",
-                            &[("n", &n.to_string()), ("error", &e)],
+                        rtl::v(
+                            ui,
+                            self.i18n.t_args(
+                                "matrices-rule-error",
+                                &[("n", &n.to_string()), ("error", &e)],
+                            ),
                         ),
                     );
                 }
                 Some(p) if p.lines == 0 => {
-                    ui.label(egui::RichText::new(t("replace-none")).weak());
+                    ui.label(egui::RichText::new(rtl::v(ui, t("replace-none"))).weak());
                 }
                 Some(p) => {
                     let (b, a) = p.first.clone().unwrap_or_default();
                     ui.add(
-                        egui::Label::new(self.i18n.t_args(
-                            "replace-matrix-preview",
-                            &[
-                                ("rules", &p.rules.to_string()),
-                                ("n", &p.lines.to_string()),
-                                ("before", &b),
-                                ("after", &a),
-                            ],
+                        egui::Label::new(rtl::v(
+                            ui,
+                            self.i18n.t_args(
+                                "replace-matrix-preview",
+                                &[
+                                    ("rules", &p.rules.to_string()),
+                                    ("n", &p.lines.to_string()),
+                                    ("before", &b),
+                                    ("after", &a),
+                                ],
+                            ),
                         ))
                         .wrap(),
                     );
@@ -342,14 +353,16 @@ impl XimodApp {
                 if ui
                     .add_enabled(
                         can,
-                        egui::Button::new(egui::RichText::new(t("replace-matrix-apply")).strong()),
+                        egui::Button::new(
+                            egui::RichText::new(rtl::t(t("replace-matrix-apply"))).strong(),
+                        ),
                     )
                     .clicked()
                 {
                     apply = true;
                 }
                 ui.label(
-                    egui::RichText::new(t("replace-matrix-keeps"))
+                    egui::RichText::new(rtl::v(ui, t("replace-matrix-keeps")))
                         .weak()
                         .small(),
                 );
@@ -389,11 +402,11 @@ impl XimodApp {
         let enabled = !self.replace.find.is_empty() && self.replace.error.is_none();
         let mut target: Option<String> = None;
         ui.add_enabled_ui(enabled, |ui| {
-            ui.menu_button(self.i18n.t("replace-add-to-matrix"), |ui| {
+            ui.menu_button(rtl::t(self.i18n.t("replace-add-to-matrix")), |ui| {
                 let dirs = Dirs::installed();
                 let (file, _) = dirs.load(&lang);
                 for m in &file.matrices {
-                    if ui.button(&m.name).clicked() {
+                    if ui.button(rtl::t(&m.name)).clicked() {
                         target = Some(m.name.clone());
                         ui.close();
                     }
@@ -404,13 +417,13 @@ impl XimodApp {
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.replace.new_matrix)
-                            .hint_text(self.i18n.t("replace-new-matrix-hint"))
+                            .hint_text(rtl::t(self.i18n.t("replace-new-matrix-hint")))
                             .desired_width(180.0),
                     );
                     if ui
                         .add_enabled(
                             !self.replace.new_matrix.trim().is_empty(),
-                            egui::Button::new(self.i18n.t("replace-new-matrix")),
+                            egui::Button::new(rtl::t(self.i18n.t("replace-new-matrix"))),
                         )
                         .clicked()
                     {
@@ -758,16 +771,16 @@ impl XimodApp {
         // 1 — language and file.
         let mut switch: Option<String> = None;
         ui.horizontal(|ui| {
-            ui.strong(self.i18n.t("matrices-lang"));
+            ui.strong(rtl::v(ui, self.i18n.t("matrices-lang")));
             let cur = self.matrices_lang_label(&self.matrices_win.lang);
             egui::ComboBox::from_id_salt("ximod-matrices-lang")
-                .selected_text(cur)
+                .selected_text(rtl::t(cur))
                 .width(220.0)
                 .show_field(ui, |ui| {
                     for l in self.matrices_win.languages.clone() {
                         let label = self.matrices_lang_label(&l);
                         if ui
-                            .selectable_label(l == self.matrices_win.lang, label)
+                            .selectable_label(l == self.matrices_win.lang, rtl::t(label))
                             .clicked()
                         {
                             switch = Some(l);
@@ -797,14 +810,15 @@ impl XimodApp {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             ui.label(
-                egui::RichText::new(
+                egui::RichText::new(rtl::v(
+                    ui,
                     self.i18n
                         .t_args("matrices-file", &[("path", &short), ("origin", &origin)]),
-                )
+                ))
                 .weak()
                 .small(),
             )
-            .on_hover_text(path.display().to_string());
+            .on_hover_text(rtl::tip(path.display().to_string()));
         });
         if let Some(l) = switch
             && l != self.matrices_win.lang
@@ -825,7 +839,7 @@ impl XimodApp {
                 |ui| {
                     ui.set_width(MATRICES_LIST_W);
                     // 2 — the matrices.
-                    ui.strong(self.i18n.t("matrices-list"));
+                    ui.strong(rtl::t(self.i18n.t("matrices-list")));
                     egui::ScrollArea::vertical()
                         .id_salt("ximod-matrices-list")
                         .max_height(200.0)
@@ -837,7 +851,10 @@ impl XimodApp {
                                     m.name.clone()
                                 };
                                 if ui
-                                    .selectable_label(k == self.matrices_win.selected, label)
+                                    .selectable_label(
+                                        k == self.matrices_win.selected,
+                                        rtl::t(label),
+                                    )
                                     .clicked()
                                 {
                                     self.matrices_win.selected = k;
@@ -847,7 +864,7 @@ impl XimodApp {
                     ui.add_space(4.0);
                     let sel = self.matrices_win.selected;
                     if let Some(m) = self.matrices_win.file.matrices.get_mut(sel) {
-                        ui.label(self.i18n.t("matrices-name"));
+                        ui.label(rtl::v(ui, self.i18n.t("matrices-name")));
                         if ui
                             .add(
                                 egui::TextEdit::singleline(&mut m.name)
@@ -859,7 +876,7 @@ impl XimodApp {
                         }
                     }
                     ui.horizontal(|ui| {
-                        if ui.button(self.i18n.t("matrices-add")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("matrices-add"))).clicked() {
                             let mut name = self.i18n.t("matrices-new-name");
                             let mut k = 2;
                             while self.matrices_win.file.find(&name).is_some() {
@@ -876,7 +893,7 @@ impl XimodApp {
                         if ui
                             .add_enabled(
                                 self.matrices_win.file.matrices.get(sel).is_some(),
-                                egui::Button::new(self.i18n.t("matrices-duplicate")),
+                                egui::Button::new(rtl::t(self.i18n.t("matrices-duplicate"))),
                             )
                             .clicked()
                             && let Some(m) = self.matrices_win.file.matrices.get(sel).cloned()
@@ -890,7 +907,7 @@ impl XimodApp {
                         if ui
                             .add_enabled(
                                 self.matrices_win.file.matrices.get(sel).is_some(),
-                                egui::Button::new(self.i18n.t("matrices-remove")),
+                                egui::Button::new(rtl::t(self.i18n.t("matrices-remove"))),
                             )
                             .clicked()
                         {
@@ -906,10 +923,13 @@ impl XimodApp {
             ui.vertical(|ui| {
                 // 3 — the rules of the matrix.
                 let Some(m) = self.matrices_win.file.matrices.get_mut(sel) else {
-                    ui.label(egui::RichText::new(self.i18n.t("matrices-none")).weak());
+                    ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("matrices-none"))).weak());
                     return;
                 };
-                ui.strong(self.i18n.t_arg("matrices-rules-of", "name", &m.name));
+                ui.strong(rtl::v(
+                    ui,
+                    self.i18n.t_arg("matrices-rules-of", "name", &m.name),
+                ));
                 let mut action: Option<(usize, i32)> = None;
                 egui::ScrollArea::both()
                     .id_salt("ximod-matrices-rules")
@@ -920,13 +940,13 @@ impl XimodApp {
                             .num_columns(9)
                             .show(ui, |ui| {
                                 ui.label("");
-                                ui.strong(self.i18n.t("replace-find"));
-                                ui.strong(self.i18n.t("replace-with"));
-                                ui.strong(self.i18n.t("replace-mode"));
-                                ui.strong(self.i18n.t("matrices-col-case"));
-                                ui.strong(self.i18n.t("matrices-col-whole"));
-                                ui.strong(self.i18n.t("matrices-col-inverse"));
-                                ui.strong(self.i18n.t("matrices-inverse-label"));
+                                ui.strong(rtl::v(ui, self.i18n.t("replace-find")));
+                                ui.strong(rtl::v(ui, self.i18n.t("replace-with")));
+                                ui.strong(rtl::v(ui, self.i18n.t("replace-mode")));
+                                ui.strong(rtl::v(ui, self.i18n.t("matrices-col-case")));
+                                ui.strong(rtl::v(ui, self.i18n.t("matrices-col-whole")));
+                                ui.strong(rtl::v(ui, self.i18n.t("matrices-col-inverse")));
+                                ui.strong(rtl::v(ui, self.i18n.t("matrices-inverse-label")));
                                 ui.label("");
                                 ui.end_row();
                                 let n = m.rules.len();
@@ -967,7 +987,7 @@ impl XimodApp {
                                         )
                                         .changed();
                                     egui::ComboBox::from_id_salt(("ximod-matrices-mode", i))
-                                        .selected_text(self.i18n.t(r.rule.mode.i18n_key()))
+                                        .selected_text(rtl::t(self.i18n.t(r.rule.mode.i18n_key())))
                                         .width(80.0)
                                         .show_field(ui, |ui| {
                                             for md in Mode::ALL {
@@ -975,7 +995,7 @@ impl XimodApp {
                                                     .selectable_value(
                                                         &mut r.rule.mode,
                                                         md,
-                                                        self.i18n.t(md.i18n_key()),
+                                                        rtl::t(self.i18n.t(md.i18n_key())),
                                                     )
                                                     .changed()
                                                 {
@@ -993,14 +1013,14 @@ impl XimodApp {
                                     } else {
                                         self.i18n.t("matrices-inverse-none")
                                     };
-                                    ui.label(inv_word);
+                                    ui.label(rtl::v(ui, inv_word));
                                     let inv = r.inverse.get_or_insert_with(Default::default);
                                     ui.horizontal(|ui| {
                                         touched |= ui
                                             .add(
                                                 egui::TextEdit::singleline(&mut inv.find)
                                                     .font(mono.clone())
-                                                    .hint_text(self.i18n.t("replace-find"))
+                                                    .hint_text(rtl::t(self.i18n.t("replace-find")))
                                                     .desired_width(120.0),
                                             )
                                             .changed();
@@ -1009,7 +1029,7 @@ impl XimodApp {
                                             .add(
                                                 egui::TextEdit::singleline(&mut inv.replace)
                                                     .font(mono)
-                                                    .hint_text(self.i18n.t("replace-with"))
+                                                    .hint_text(rtl::t(self.i18n.t("replace-with")))
                                                     .desired_width(100.0),
                                             )
                                             .changed();
@@ -1022,7 +1042,9 @@ impl XimodApp {
                                     }
                                     if ui
                                         .button(crate::icons::X)
-                                        .on_hover_text(self.i18n.t("matrices-remove-rule"))
+                                        .on_hover_text(rtl::tip(
+                                            self.i18n.t("matrices-remove-rule"),
+                                        ))
                                         .clicked()
                                     {
                                         action = Some((i, 0));
@@ -1041,7 +1063,10 @@ impl XimodApp {
                     }
                     touched = true;
                 }
-                if ui.button(self.i18n.t("matrices-add-rule")).clicked() {
+                if ui
+                    .button(rtl::t(self.i18n.t("matrices-add-rule")))
+                    .clicked()
+                {
                     m.rules.push(MatrixRule::new("", "", Mode::Normal));
                     touched = true;
                 }
@@ -1059,49 +1084,56 @@ impl XimodApp {
         ui.horizontal(|ui| {
             match self.matrices_win.preview {
                 Some((d, Some(i))) => {
-                    ui.label(self.i18n.t_args(
-                        "matrices-preview",
-                        &[("direct", &d.to_string()), ("inverse", &i.to_string())],
+                    ui.label(rtl::v(
+                        ui,
+                        self.i18n.t_args(
+                            "matrices-preview",
+                            &[("direct", &d.to_string()), ("inverse", &i.to_string())],
+                        ),
                     ));
                 }
                 Some((d, None)) => {
-                    ui.label(
+                    ui.label(rtl::v(
+                        ui,
                         self.i18n
                             .t_arg("matrices-preview-direct", "direct", &d.to_string()),
-                    );
+                    ));
                 }
                 None => {}
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
-                    egui::RichText::new(self.i18n.t("matrices-no-restart"))
+                    egui::RichText::new(rtl::v(ui, self.i18n.t("matrices-no-restart")))
                         .weak()
                         .small(),
                 );
             });
         });
         if let Some(e) = &self.matrices_win.error {
-            ui.colored_label(ui.visuals().error_fg_color, e);
+            ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
         }
         if let Some(w) = &self.matrices_win.warning {
-            ui.colored_label(ui.visuals().warn_fg_color, w);
+            ui.colored_label(ui.visuals().warn_fg_color, rtl::v(ui, w));
         }
         if let Some(m) = &self.matrices_win.message {
-            ui.label(egui::RichText::new(m).small());
+            ui.label(egui::RichText::new(rtl::v(ui, m)).small());
         }
         if self.matrices_win.confirm_close {
             ui.horizontal(|ui| {
-                ui.colored_label(ui.visuals().warn_fg_color, self.i18n.t("matrices-unsaved"));
-                if ui.button(self.i18n.t("btn-save")).clicked() && self.matrices_save() {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    rtl::v(ui, self.i18n.t("matrices-unsaved")),
+                );
+                if ui.button(rtl::t(self.i18n.t("btn-save"))).clicked() && self.matrices_save() {
                     self.matrices_win.confirm_close = false;
                     self.matrices_win.open = false;
                 }
-                if ui.button(self.i18n.t("matrices-discard")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("matrices-discard"))).clicked() {
                     self.matrices_win.confirm_close = false;
                     self.matrices_win.dirty = false;
                     self.matrices_win.open = false;
                 }
-                if ui.button(self.i18n.t("btn-cancel")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() {
                     self.matrices_win.confirm_close = false;
                 }
             });
@@ -1111,7 +1143,9 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     self.matrices_win.dirty,
-                    egui::Button::new(egui::RichText::new(self.i18n.t("btn-save")).strong()),
+                    egui::Button::new(
+                        egui::RichText::new(rtl::t(self.i18n.t("btn-save"))).strong(),
+                    ),
                 )
                 .clicked()
             {
@@ -1120,7 +1154,7 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     self.matrices_win.origin == Some(Origin::User),
-                    egui::Button::new(self.i18n.t("matrices-restore")),
+                    egui::Button::new(rtl::t(self.i18n.t("matrices-restore"))),
                 )
                 .clicked()
             {
@@ -1130,17 +1164,20 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     can_test,
-                    egui::Button::new(self.i18n.t("matrices-test-selection")),
+                    egui::Button::new(rtl::t(self.i18n.t("matrices-test-selection"))),
                 )
                 .clicked()
             {
                 action = 3;
             }
-            if ui.button(self.i18n.t("matrices-import-rules")).clicked() {
+            if ui
+                .button(rtl::t(self.i18n.t("matrices-import-rules")))
+                .clicked()
+            {
                 action = 4;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(self.i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-close"))).clicked() {
                     close = true;
                 }
             });

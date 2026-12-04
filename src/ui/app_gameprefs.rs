@@ -3,6 +3,7 @@
 //! the export's save window, and the journal entry when a document changes
 //! game.
 
+use crate::ui::rtl;
 use eframe::egui;
 
 use super::XimodApp;
@@ -99,16 +100,16 @@ impl XimodApp {
         };
         let mut sel = self.temp_prefs_game.clone();
         ui.horizontal(|ui| {
-            ui.label(self.i18n.t("prefs-scope"));
+            ui.label(rtl::v(ui, self.i18n.t("prefs-scope")));
             egui::ComboBox::from_id_salt("prefs_scope")
-                .selected_text(label_of(&sel))
+                .selected_text(rtl::t(label_of(&sel)))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut sel, String::new(), label_of(""));
+                    ui.selectable_value(&mut sel, String::new(), rtl::t(label_of("")));
                     for id in &games {
-                        ui.selectable_value(&mut sel, id.clone(), label_of(id));
+                        ui.selectable_value(&mut sel, id.clone(), rtl::t(label_of(id)));
                     }
                 });
-            ui.label(egui::RichText::new(self.i18n.t("prefs-scope-tip")).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("prefs-scope-tip"))).weak());
         });
         if sel != self.temp_prefs_game {
             self.temp_prefs_game = sel;
@@ -137,7 +138,7 @@ impl XimodApp {
         let fw = 280.0_f32;
         let mut browse: Option<Pref> = None;
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.label(egui::RichText::new(self.i18n.t("prefs-own-title")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("prefs-own-title"))).strong());
             ui.add_space(4.0);
             egui::Grid::new("game_prefs_grid")
                 .num_columns(3)
@@ -145,7 +146,7 @@ impl XimodApp {
                 .show(ui, |ui| {
                     for p in Pref::ALL {
                         let mut own = prefs.has(p);
-                        let r = ui.checkbox(&mut own, self.i18n.t(pref_key(p)));
+                        let r = ui.checkbox(&mut own, rtl::t(self.i18n.t(pref_key(p))));
                         if r.changed() {
                             if own {
                                 prefs.take(p, &shown);
@@ -181,15 +182,18 @@ impl XimodApp {
                                 format!("{note} {na}")
                             };
                         }
-                        ui.label(egui::RichText::new(note).weak());
+                        ui.label(egui::RichText::new(rtl::v(ui, note)).weak());
                         ui.end_row();
                     }
                 });
         });
         ui.label(
-            egui::RichText::new(self.i18n.t_arg("prefs-own-help", "game", &game_id))
-                .weak()
-                .small(),
+            egui::RichText::new(rtl::v(
+                ui,
+                self.i18n.t_arg("prefs-own-help", "game", &game_id),
+            ))
+            .weak()
+            .small(),
         );
         if let Some(p) = browse {
             let start = match p {
@@ -216,7 +220,7 @@ impl XimodApp {
         }
         ui.add_space(8.0);
         ui.separator();
-        ui.label(egui::RichText::new(self.i18n.t("prefs-common-title")).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("prefs-common-title"))).strong());
         ui.add_space(4.0);
     }
 
@@ -258,22 +262,26 @@ impl XimodApp {
                 };
                 egui::ComboBox::from_id_salt(("game_pref_lang", pref_key(p)))
                     .width(fw)
-                    .selected_text(selected)
+                    .selected_text(rtl::t(selected))
                     .show_ui(ui, |ui| {
                         for c in &codes {
                             let name = self.i18n.display_name(c);
-                            ui.selectable_value(cur, c.clone(), name);
+                            ui.selectable_value(cur, c.clone(), rtl::t(name));
                         }
                     });
             }
             Pref::Output => {
                 egui::ComboBox::from_id_salt("game_pref_output")
                     .width(fw)
-                    .selected_text(self.output_label(v.output))
+                    .selected_text(rtl::t(self.output_label(v.output)))
                     .show_ui(ui, |ui| {
                         for m in OutputMode::variants() {
                             if m.fits(game) {
-                                ui.selectable_value(&mut v.output, *m, self.output_label(*m));
+                                ui.selectable_value(
+                                    &mut v.output,
+                                    *m,
+                                    rtl::t(self.output_label(*m)),
+                                );
                             }
                         }
                     });
@@ -286,16 +294,19 @@ impl XimodApp {
                 };
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(d).desired_width(fw - 110.0));
-                    if ui.button(self.i18n.t("settings-browse")).clicked() {
+                    if ui.button(rtl::t(self.i18n.t("settings-browse"))).clicked() {
                         *browse = Some(p);
                     }
                 });
             }
             Pref::LocalizeSourceStrings => {
-                ui.checkbox(&mut v.localize_source_strings, self.i18n.t("prefs-yes"));
+                ui.checkbox(
+                    &mut v.localize_source_strings,
+                    rtl::t(self.i18n.t("prefs-yes")),
+                );
             }
             Pref::KeepOriginal => {
-                ui.checkbox(&mut v.keep_original, self.i18n.t("prefs-yes"));
+                ui.checkbox(&mut v.keep_original, rtl::t(self.i18n.t("prefs-yes")));
             }
         }
     }

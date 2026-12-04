@@ -115,6 +115,9 @@ fn v4_dict(plugin: &Path, out: &Path) -> TranslationMemory {
         ident: None,
         backup_copies: 0,
         old_months: 0,
+        variants: Vec::new(),
+        common: String::new(),
+        tags: Vec::new(),
     })
     .unwrap();
     assert!(n > 0);
@@ -172,16 +175,16 @@ fn check_dict(plugin: &Path, cfg: &Path, v4: &Path, name: &str) {
         assert_eq!(j2[k], j4[k], "{k}");
     }
     // The translations and statuses are those of the first stage's file;
-    // rewritten, it is of format 4 with the same rows.
+    // rewritten, it is of the current format (5) with the same rows.
     let (a, b) = (by_key(&re2), by_key(&re4));
     assert_eq!(a.len(), b.len());
     for (k, v) in &a {
         assert_eq!(Some(v), b.get(k), "{k:?}");
     }
     let head = String::from_utf8_lossy(&std::fs::read(&path2).unwrap()[..8]).to_string();
-    assert!(head.starts_with("{\"v\":4"), "{head}");
+    assert!(head.starts_with("{\"v\":5"), "{head}");
     eprintln!(
-        "  rewritten as format 4: {} rows, translations and statuses equal",
+        "  rewritten as format 5: {} rows, translations and statuses equal",
         re2.entries.len()
     );
 }
@@ -295,6 +298,9 @@ fn stage1_files_of_apocalypse() {
         ident: None,
         backup_copies: 0,
         old_months: 0,
+        variants: Vec::new(),
+        common: String::new(),
+        tags: Vec::new(),
     })
     .unwrap();
     check_dict(&plugin, &cfg, &v4dir.join(name), name);

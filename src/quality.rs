@@ -140,7 +140,13 @@ pub enum Detail {
         variants: Vec<(String, usize)>,
         lines: Vec<usize>,
     },
+    /// A finding in another column than the translation (B-26, B-27):
+    /// [`COL_PERSO`] or a variant's name, and what it says.
+    InColumn(String, Box<Detail>),
 }
+
+/// The Perso column in [`Detail::InColumn`].
+pub const COL_PERSO: &str = "@perso";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -448,6 +454,27 @@ pub fn run_with_page(
             f.line = i;
             report.findings.push(f);
         }
+        // Perso (B-26, R-B26-07) and the variants (B-27, R-B27-06): the
+        // same checks on them, named so.
+        if crate::status::derive(e) != crate::status::Status::Ignored {
+            let others = std::iter::once((COL_PERSO, e.perso.as_str()))
+                .chain(e.variants.iter().map(|(n, t)| (n.as_str(), t.as_str())))
+                .filter(|(_, t)| !t.is_empty());
+            for (col, text) in others {
+                let p = TmEntry {
+                    trans: text.to_string(),
+                    ..e.clone()
+                };
+                check_line(&p, checks, game, page, set, nums, &mut buf);
+                for f in buf.drain(..) {
+                    report.findings.push(Finding {
+                        line: i,
+                        check: f.check,
+                        detail: Detail::InColumn(col.to_string(), Box::new(f.detail)),
+                    });
+                }
+            }
+        }
         if k % 2048 == 0 && !progress(k, total) {
             return report;
         }
@@ -539,6 +566,19 @@ pub fn finding_text(
                 ),
             ],
         ),
+        D::InColumn(col, inner) => {
+            let name = if col == COL_PERSO {
+                t.t("col-perso")
+            } else {
+                col.clone()
+            };
+            let inner = Finding {
+                line: f.line,
+                check: f.check,
+                detail: (**inner).clone(),
+            };
+            t.dash(&name, &finding_text(i18n, &inner, flat))
+        }
         D::Inconsistent {
             variants, lines, ..
         } => {
@@ -736,5 +776,43 @@ mod tests {
         assert_eq!(r.lines_checked, 50_000);
         assert!(d.as_secs_f32() < 8.0, "{d:?} (debug build)");
         eprintln!("50 000 lignes, toutes vérifications : {d:?}");
+    }
+
+    /// R-B26-07: the checks run on Perso too, named so; a line without
+    /// Perso has none of them.
+    #[test]
+    fn the_perso_is_checked_too() {
+        let mut e = TmEntry {
+            rec_sig: "MESG".into(),
+            field_sig: "DESC".into(),
+            source: "Press <Alias=Player> 25 times".into(),
+            trans: "Appuyez <Alias=Player> 25 fois".into(),
+            perso: "Tape 25 fois".into(),
+            ..Default::default()
+        };
+        crate::status::set(&mut e, crate::status::Status::Validated);
+        let r = run(
+            &[e.clone()],
+            &[0],
+            &[Check::Aliases],
+            Game::SkyrimSE,
+            |_, _| true,
+        );
+        assert_eq!(r.findings.len(), 1, "{:?}", r.findings);
+        assert!(matches!(
+            &r.findings[0].detail,
+            Detail::InColumn(c, d) if c == COL_PERSO && matches!(**d, Detail::TagMissing(_))
+        ));
+        let mut i18n = crate::i18n::I18n::new();
+        i18n.set_locale("fra");
+        let text = finding_text(&i18n, &r.findings[0], |s| s.to_string());
+        assert!(text.starts_with("Perso — "), "{text}");
+        assert!(text.contains("Alias=Player"), "{text}");
+        e.perso.clear();
+        assert!(
+            run(&[e], &[0], &[Check::Aliases], Game::SkyrimSE, |_, _| true)
+                .findings
+                .is_empty()
+        );
     }
 }

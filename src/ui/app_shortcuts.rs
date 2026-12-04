@@ -2,6 +2,7 @@
 //! shortcut, a capture on click, the conflicts and the reserved
 //! combinations, the return to the origin.
 
+use crate::ui::rtl;
 use eframe::egui;
 
 use super::XimodApp;
@@ -160,7 +161,7 @@ impl XimodApp {
         let ctx = ui.ctx().clone();
         ui.add(
             egui::TextEdit::singleline(&mut self.sc_tab.filter)
-                .hint_text(self.i18n.t("sc-search-hint"))
+                .hint_text(rtl::t(self.i18n.t("sc-search-hint")))
                 .desired_width(360.0),
         );
         ui.add_space(6.0);
@@ -199,24 +200,30 @@ impl XimodApp {
                     .striped(true)
                     .spacing([24.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label(egui::RichText::new(self.i18n.t("sc-col-command")).strong());
-                        ui.label(egui::RichText::new(self.i18n.t("sc-col-place")).strong());
-                        ui.label(egui::RichText::new(self.i18n.t("sc-col-key")).strong());
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("sc-col-command"))).strong(),
+                        );
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("sc-col-place"))).strong(),
+                        );
+                        ui.label(
+                            egui::RichText::new(rtl::v(ui, self.i18n.t("sc-col-key"))).strong(),
+                        );
                         ui.label("");
                         ui.end_row();
                         for (c, label, place, key) in &rows {
-                            ui.label(label);
-                            ui.label(egui::RichText::new(place).weak());
+                            ui.label(rtl::v(ui, label));
+                            ui.label(egui::RichText::new(rtl::v(ui, place)).weak());
                             let changed = !self.sc_tab.table.is_origin(*c);
                             let text = if self.sc_tab.capture == Some(*c) {
-                                egui::RichText::new(self.i18n.t("sc-capture"))
+                                egui::RichText::new(rtl::t(self.i18n.t("sc-capture")))
                                     .color(ui.visuals().hyperlink_color)
                             } else if key.is_empty() {
-                                egui::RichText::new(&none).weak()
+                                egui::RichText::new(rtl::t(&none)).weak()
                             } else if changed {
-                                egui::RichText::new(key).strong()
+                                egui::RichText::new(rtl::t(key)).strong()
                             } else {
-                                egui::RichText::new(key)
+                                egui::RichText::new(rtl::t(key))
                             };
                             // The cell, left-aligned on a fixed width: a click
                             // starts the capture.
@@ -224,12 +231,17 @@ impl XimodApp {
                                 .allocate_ui_with_layout(
                                     egui::vec2(220.0, ui.spacing().interact_size.y),
                                     egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| ui.add(egui::Label::new(text).sense(egui::Sense::click())),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(rtl::v(ui, text))
+                                                .sense(egui::Sense::click()),
+                                        )
+                                    },
                                 )
                                 .inner;
                             if cell
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(&capture_tip)
+                                .on_hover_text(rtl::tip(&capture_tip))
                                 .clicked()
                             {
                                 start = Some(*c);
@@ -241,7 +253,11 @@ impl XimodApp {
                                     .unwrap_or_default();
                                 if ui
                                     .small_button(crate::icons::UNDO)
-                                    .on_hover_text(self.i18n.t_arg("sc-reset-tip", "key", &origin))
+                                    .on_hover_text(rtl::tip(self.i18n.t_arg(
+                                        "sc-reset-tip",
+                                        "key",
+                                        &origin,
+                                    )))
                                     .clicked()
                                 {
                                     reset = Some(*c);
@@ -270,16 +286,19 @@ impl XimodApp {
                 .stroke(egui::Stroke::new(1.0_f32, warn))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(self.i18n.t_args(
-                            "sc-conflict",
-                            &[("key", &key), ("cmd", &self.i18n.t(&other.label_key()))],
+                        ui.label(rtl::v(
+                            ui,
+                            self.i18n.t_args(
+                                "sc-conflict",
+                                &[("key", &key), ("cmd", &self.i18n.t(&other.label_key()))],
+                            ),
                         ));
-                        if ui.button(self.i18n.t("sc-do-replace")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("sc-do-replace"))).clicked() {
                             self.sc_tab.table.set(other, None);
                             self.sc_tab.table.set(c, Some(sc));
                             self.sc_tab.conflict = None;
                         }
-                        if ui.button(self.i18n.t("btn-cancel")).clicked() {
+                        if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() {
                             self.sc_tab.conflict = None;
                         }
                     });
@@ -287,11 +306,11 @@ impl XimodApp {
         }
         if let Some(msg) = &self.sc_tab.refusal {
             ui.add_space(4.0);
-            ui.colored_label(ui.visuals().warn_fg_color, msg);
+            ui.colored_label(ui.visuals().warn_fg_color, rtl::v(ui, msg));
         }
         ui.add_space(6.0);
         ui.label(
-            egui::RichText::new(self.i18n.t("sc-diagnostic"))
+            egui::RichText::new(rtl::v(ui, self.i18n.t("sc-diagnostic")))
                 .weak()
                 .small(),
         );
@@ -299,7 +318,7 @@ impl XimodApp {
         if ui
             .add_enabled(
                 self.sc_tab.table != Table::default(),
-                egui::Button::new(self.i18n.t("sc-reset-all")),
+                egui::Button::new(rtl::t(self.i18n.t("sc-reset-all"))),
             )
             .clicked()
         {

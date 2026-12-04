@@ -1,6 +1,7 @@
 //! Outils ▸ Recherche avancée… (A-19): the window, its presets, its
 //! preview, and the search applied to the grid as a filter chip.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::sync::Arc;
 
@@ -168,18 +169,21 @@ impl XimodApp {
         let cur = self.search_win.preset.filter(|&i| i < presets.len());
         let mut picked: Option<usize> = None;
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(self.i18n.t("search-preset")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("search-preset"))).strong());
             egui::ComboBox::from_id_salt("ximod-search-preset")
                 .width(240.0)
-                .selected_text(cur.map(|i| names[i].as_str()).unwrap_or(""))
+                .selected_text(rtl::t(cur.map(|i| names[i].as_str()).unwrap_or("")))
                 .show_field(ui, |ui| {
                     for (i, n) in names.iter().enumerate() {
-                        if ui.selectable_label(cur == Some(i), n).clicked() {
+                        if ui.selectable_label(cur == Some(i), rtl::t(n)).clicked() {
                             picked = Some(i);
                         }
                     }
                 });
-            if ui.button(self.i18n.t("search-preset-save")).clicked() {
+            if ui
+                .button(rtl::t(self.i18n.t("search-preset-save")))
+                .clicked()
+            {
                 let name = cur
                     .filter(|&i| !presets[i].shipped)
                     .map(|i| presets[i].name.clone())
@@ -190,10 +194,10 @@ impl XimodApp {
             let can_delete = cur.is_some_and(|i| !presets[i].shipped);
             let del = ui.add_enabled(
                 can_delete,
-                egui::Button::new(self.i18n.t("search-preset-delete")),
+                egui::Button::new(rtl::t(self.i18n.t("search-preset-delete"))),
             );
             let del = if cur.is_some() && !can_delete {
-                del.on_disabled_hover_text(self.i18n.t("search-preset-shipped"))
+                del.on_disabled_hover_text(rtl::tip(self.i18n.t("search-preset-shipped")))
             } else {
                 del
             };
@@ -212,7 +216,7 @@ impl XimodApp {
         if let Some(mut name) = self.search_win.naming.take() {
             let mut keep = true;
             ui.horizontal(|ui| {
-                ui.label(self.i18n.t("search-preset-name"));
+                ui.label(rtl::v(ui, self.i18n.t("search-preset-name")));
                 let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(240.0));
                 r.request_focus();
                 let (enter, esc) = ui.input_mut(|i| {
@@ -223,7 +227,7 @@ impl XimodApp {
                 });
                 let ok = !name.trim().is_empty();
                 if (ui
-                    .add_enabled(ok, egui::Button::new(self.i18n.t("btn-ok")))
+                    .add_enabled(ok, egui::Button::new(rtl::t(self.i18n.t("btn-ok"))))
                     .clicked()
                     || enter)
                     && ok
@@ -231,7 +235,7 @@ impl XimodApp {
                     save_name = Some(name.trim().to_string());
                     keep = false;
                 }
-                if ui.button(self.i18n.t("btn-cancel")).clicked() || esc {
+                if ui.button(rtl::t(self.i18n.t("btn-cancel"))).clicked() || esc {
                     keep = false;
                 }
             });
@@ -250,11 +254,11 @@ impl XimodApp {
                 .t_arg("search-preset-delete-ask", "name", &names[i]);
             let mut answer: Option<bool> = None;
             ui.horizontal(|ui| {
-                ui.label(ask);
-                if ui.button(self.i18n.t("btn-yes")).clicked() {
+                ui.label(rtl::v(ui, ask));
+                if ui.button(rtl::t(self.i18n.t("btn-yes"))).clicked() {
                     answer = Some(true);
                 }
-                if ui.button(self.i18n.t("btn-no")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-no"))).clicked() {
                     answer = Some(false);
                 }
             });
@@ -286,7 +290,7 @@ impl XimodApp {
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         ui.set_min_width(label_w);
-                        ui.label(&labels[i]);
+                        ui.label(rtl::v(ui, &labels[i]));
                     },
                 );
                 let spec = &mut self.search_win.spec;
@@ -298,7 +302,9 @@ impl XimodApp {
                 }
                 let r = ui.add(edit);
                 let r = match &errors[i] {
-                    Some(e) => r.on_hover_text(self.i18n.t_arg("filter-regex-error", "error", e)),
+                    Some(e) => {
+                        r.on_hover_text(rtl::tip(self.i18n.t_arg("filter-regex-error", "error", e)))
+                    }
                     None => r,
                 };
                 if r.changed() {
@@ -306,14 +312,14 @@ impl XimodApp {
                 }
                 if ui
                     .checkbox(&mut spec.regex[i], ".*")
-                    .on_hover_text(&regex_tip)
+                    .on_hover_text(rtl::tip(&regex_tip))
                     .changed()
                 {
                     changed = true;
                 }
                 if ui
-                    .checkbox(&mut spec.case[i], &case_l)
-                    .on_hover_text(&case_tip)
+                    .checkbox(&mut spec.case[i], rtl::t(&case_l))
+                    .on_hover_text(rtl::tip(&case_tip))
                     .changed()
                 {
                     changed = true;
@@ -325,7 +331,7 @@ impl XimodApp {
         let groups_ok = self.search_win.spec.groups_possible()
             && matches!(self.search_win.compiled(), Ok(c) if c.groups_ready());
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(self.i18n.t("search-groups")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("search-groups"))).strong());
             ui.add_enabled_ui(groups_ok, |ui| {
                 let g = &mut self.search_win.spec.groups;
                 for (v, k) in [
@@ -333,17 +339,17 @@ impl XimodApp {
                     (Groups::Same, "search-groups-same"),
                     (Groups::Differ, "search-groups-differ"),
                 ] {
-                    if ui.radio_value(g, v, self.i18n.t(k)).changed() {
+                    if ui.radio_value(g, v, rtl::t(self.i18n.t(k))).changed() {
                         changed = true;
                     }
                 }
             })
             .response
-            .on_disabled_hover_text(self.i18n.t("search-groups-tip"));
+            .on_disabled_hover_text(rtl::tip(self.i18n.t("search-groups-tip")));
         });
         let colors = self.config.status_colors;
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(self.i18n.t("filter-status")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("filter-status"))).strong());
             ui.spacing_mut().item_spacing.x = 3.0;
             for s in crate::status::Status::ALL {
                 let (r, g, b) = colors[s.index()];
@@ -361,12 +367,14 @@ impl XimodApp {
                 };
                 if ui
                     .add(
-                        egui::Button::new(egui::RichText::new(s.glyph()).color(fg).size(13.0))
-                            .fill(fill)
-                            .selected(on)
-                            .min_size(egui::vec2(22.0, 20.0)),
+                        egui::Button::new(
+                            egui::RichText::new(rtl::t(s.glyph())).color(fg).size(13.0),
+                        )
+                        .fill(fill)
+                        .selected(on)
+                        .min_size(egui::vec2(22.0, 20.0)),
                     )
-                    .on_hover_text(self.i18n.t(s.legend_key()))
+                    .on_hover_text(rtl::tip(self.i18n.t(s.legend_key())))
                     .clicked()
                 {
                     self.search_win.spec.statuses[s.index()] = !on;
@@ -377,7 +385,7 @@ impl XimodApp {
             if ui
                 .checkbox(
                     &mut self.search_win.spec.unused,
-                    self.i18n.t("filter-unused"),
+                    rtl::t(self.i18n.t("filter-unused")),
                 )
                 .changed()
             {
@@ -400,7 +408,10 @@ impl XimodApp {
             let fmt = |n: usize| crate::ui::export_dialog::fmt_count(&self.i18n, n);
             match (&found, errors.iter().any(Option::is_some)) {
                 (_, true) => {
-                    ui.colored_label(ui.visuals().error_fg_color, self.i18n.t("search-invalid"));
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        rtl::v(ui, self.i18n.t("search-invalid")),
+                    );
                 }
                 (Some(f), false) => {
                     let mut line = self.i18n.t_args(
@@ -423,20 +434,20 @@ impl XimodApp {
                                 .t_arg("search-preview-pairs", "list", &list.join(", ")),
                         );
                     }
-                    ui.label(line);
+                    ui.label(rtl::v(ui, line));
                 }
                 (None, false) => {
                     ui.label(egui::RichText::new("…").weak());
                 }
             }
             ui.label(
-                egui::RichText::new(self.i18n.t("search-hint"))
+                egui::RichText::new(rtl::v(ui, self.i18n.t("search-hint")))
                     .weak()
                     .small(),
             );
         });
         if let Some(m) = &self.search_win.message {
-            ui.label(egui::RichText::new(m).weak());
+            ui.label(egui::RichText::new(rtl::v(ui, m)).weak());
         }
         // ---- 5. Actions.
         let ready = found.is_some() && !errors.iter().any(Option::is_some);
@@ -447,7 +458,9 @@ impl XimodApp {
         ui.horizontal(|ui| {
             let apply = ui.add_enabled(
                 ready,
-                egui::Button::new(egui::RichText::new(self.i18n.t("search-apply")).strong()),
+                egui::Button::new(
+                    egui::RichText::new(rtl::t(self.i18n.t("search-apply"))).strong(),
+                ),
             );
             if (apply.clicked() || enter) && ready {
                 self.search_apply();
@@ -455,7 +468,7 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     ready && n > 0,
-                    egui::Button::new(self.i18n.t("search-select")),
+                    egui::Button::new(rtl::t(self.i18n.t("search-select"))),
                 )
                 .clicked()
             {
@@ -464,14 +477,14 @@ impl XimodApp {
             if ui
                 .add_enabled(
                     ready && n > 0,
-                    egui::Button::new(self.i18n.t("search-copy")),
+                    egui::Button::new(rtl::t(self.i18n.t("search-copy"))),
                 )
                 .clicked()
             {
                 self.search_copy(ui.ctx());
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(self.i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(self.i18n.t("btn-close"))).clicked() {
                     close = true;
                 }
             });
@@ -569,7 +582,9 @@ impl XimodApp {
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
-        ctx.copy_text(search::copy_list(&doc.tm.entries, &f.lines));
+        ctx.copy_text(
+            crate::i18n::strip_isolates(&search::copy_list(&doc.tm.entries, &f.lines)).into_owned(),
+        );
         let msg = self.i18n.t_arg(
             "search-copied",
             "n",

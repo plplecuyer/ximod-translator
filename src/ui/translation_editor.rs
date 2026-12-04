@@ -16,6 +16,7 @@
 //!   the translator moves within the sentence; a lost or duplicated marker
 //!   is shown in red and the key falls back to the label on save.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -1012,7 +1013,10 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                     egui::Button::new(egui::RichText::new(crate::icons::FLAG).size(26.0)),
                 ),
             };
-            if resp.on_hover_text(i18n.t("tr-pick-country")).clicked() {
+            if resp
+                .on_hover_text(rtl::tip(i18n.t("tr-pick-country")))
+                .clicked()
+            {
                 actions.push(TrAction::PickCountry);
             }
             ui.add_space(8.0);
@@ -1020,9 +1024,9 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                 .num_columns(4)
                 .spacing([8.0, 6.0])
                 .show(ui, |ui| {
-                    ui.label(i18n.t("tr-country"));
-                    ui.label(egui::RichText::new(&f.country_label).strong());
-                    ui.label(i18n.t("tr-endonym-country"));
+                    ui.label(rtl::v(ui, i18n.t("tr-country")));
+                    ui.label(egui::RichText::new(rtl::v(ui, &f.country_label)).strong());
+                    ui.label(rtl::v(ui, i18n.t("tr-endonym-country")));
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut ed.endonym)
@@ -1035,26 +1039,28 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                     }
                     ui.end_row();
 
-                    ui.label(i18n.t("tr-language"));
+                    ui.label(rtl::v(ui, i18n.t("tr-language")));
                     let current = if ed.target.is_empty() {
                         "—".to_string()
                     } else {
                         lang_name(&ed.target)
                     };
                     egui::ComboBox::from_id_salt("tr_target")
-                        .selected_text(current)
+                        .selected_text(rtl::t(current))
                         .width(220.0)
                         .height(300.0)
                         .show_field(ui, |ui| {
                             for (code, label) in &f.targets {
-                                if ui.selectable_label(ed.target == *code, label).clicked()
+                                if ui
+                                    .selectable_label(ed.target == *code, rtl::t(label))
+                                    .clicked()
                                     && ed.target != *code
                                 {
                                     actions.push(TrAction::SetTarget(code.clone()));
                                 }
                             }
                         });
-                    ui.label(i18n.t("tr-endonym-lang"));
+                    ui.label(rtl::v(ui, i18n.t("tr-endonym-lang")));
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut ed.lang_endonym)
@@ -1067,21 +1073,23 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                     }
                     ui.end_row();
 
-                    ui.label(i18n.t("tr-displayed"));
+                    ui.label(rtl::v(ui, i18n.t("tr-displayed")));
                     egui::ComboBox::from_id_salt("tr_displayed")
-                        .selected_text(lang_name(&ed.displayed))
+                        .selected_text(rtl::t(lang_name(&ed.displayed)))
                         .width(220.0)
                         .height(300.0)
                         .show_field(ui, |ui| {
                             for (code, label) in &f.displayed {
-                                if ui.selectable_label(ed.displayed == *code, label).clicked()
+                                if ui
+                                    .selectable_label(ed.displayed == *code, rtl::t(label))
+                                    .clicked()
                                     && ed.displayed != *code
                                 {
                                     actions.push(TrAction::SetDisplayed(code.clone()));
                                 }
                             }
                         });
-                    ui.label(i18n.t("tr-author"));
+                    ui.label(rtl::v(ui, i18n.t("tr-author")));
                     if ui
                         .add(egui::TextEdit::singleline(&mut ed.author).desired_width(220.0))
                         .changed()
@@ -1090,21 +1098,24 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                     }
                     ui.end_row();
 
-                    ui.label(i18n.t("tr-font"));
+                    ui.label(rtl::v(ui, i18n.t("tr-font")));
                     let shown = if ed.font.is_empty() {
                         i18n.t("tr-no-font")
                     } else {
                         ed.font.clone()
                     };
                     ui.add(
-                        egui::Label::new(egui::RichText::new(shown).monospace().small()).truncate(),
+                        egui::Label::new(
+                            egui::RichText::new(rtl::v(ui, shown)).monospace().small(),
+                        )
+                        .truncate(),
                     );
                     ui.label("");
                     ui.horizontal(|ui| {
-                        if ui.button(i18n.t("tr-font-browse")).clicked() {
+                        if ui.button(rtl::t(i18n.t("tr-font-browse"))).clicked() {
                             actions.push(TrAction::BrowseFont);
                         }
-                        if ui.button(i18n.t("tr-font-google")).clicked() {
+                        if ui.button(rtl::t(i18n.t("tr-font-google"))).clicked() {
                             actions.push(TrAction::GoogleFonts);
                         }
                     });
@@ -1112,13 +1123,13 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                 });
         });
         if !f.can_translate && !ed.target.is_empty() {
-            ui.colored_label(RED, i18n.t("tr-lang-not-iso"));
+            ui.colored_label(RED, rtl::v(ui, i18n.t("tr-lang-not-iso")));
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let search = ui.add(
                 egui::TextEdit::singleline(&mut ed.search)
-                    .hint_text(i18n.t("tr-search"))
+                    .hint_text(rtl::t(i18n.t("tr-search")))
                     .desired_width(300.0),
             );
             if ed.focus_search {
@@ -1134,20 +1145,23 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                     ("total", &total.to_string()),
                 ],
             );
-            if ui.checkbox(&mut only, label).changed() {
+            if ui.checkbox(&mut only, rtl::t(label)).changed() {
                 ed.only_untranslated = only;
                 ed.refresh_view(true);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let pct = (done * 100).checked_div(total).unwrap_or(0);
                 ui.label(
-                    egui::RichText::new(i18n.t_args(
-                        "tr-progress",
-                        &[
-                            ("n", &done.to_string()),
-                            ("total", &total.to_string()),
-                            ("pct", &pct.to_string()),
-                        ],
+                    egui::RichText::new(rtl::v(
+                        ui,
+                        i18n.t_args(
+                            "tr-progress",
+                            &[
+                                ("n", &done.to_string()),
+                                ("total", &total.to_string()),
+                                ("pct", &pct.to_string()),
+                            ],
+                        ),
                     ))
                     .weak(),
                 );
@@ -1159,16 +1173,25 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
     // ---- Buttons, preview, hints ------------------------------------------
     egui::Panel::bottom("tr_bottom").show(ui, |ui| {
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(i18n.t("tr-token-hint")).small().weak());
-        ui.label(egui::RichText::new(i18n.t("tr-keys-hint")).small().weak());
+        ui.label(
+            egui::RichText::new(rtl::v(ui, i18n.t("tr-token-hint")))
+                .small()
+                .weak(),
+        );
+        ui.label(
+            egui::RichText::new(rtl::v(ui, i18n.t("tr-keys-hint")))
+                .small()
+                .weak(),
+        );
         ui.add_space(4.0);
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new(i18n.t("tr-preview")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, i18n.t("tr-preview"))).strong());
             if let Some(e) = ed.view.get(ed.cursor).and_then(|&i| ed.entries.get(i)) {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(format!("{} — {}", e.key, e.display)).weak(),
+                        egui::RichText::new(rtl::v(ui, format!("{} — {}", e.key, e.display)))
+                            .weak(),
                     )
                     .wrap(),
                 );
@@ -1179,20 +1202,26 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                 };
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(text)
+                        egui::RichText::new(rtl::v(ui, text))
                             .font(egui::FontId::new(body_size + 4.0, preview.clone())),
                     )
                     .wrap(),
                 );
                 if let Some(n) = e.problem() {
-                    ui.colored_label(RED, i18n.t_args("tr-token-error", &[("n", &n.to_string())]));
+                    ui.colored_label(
+                        RED,
+                        rtl::v(ui, i18n.t_args("tr-token-error", &[("n", &n.to_string())])),
+                    );
                 }
             }
             ui.label(
-                egui::RichText::new(i18n.t_arg(
-                    "tr-saved-where",
-                    "path",
-                    &ed.save_path.display().to_string(),
+                egui::RichText::new(rtl::v(
+                    ui,
+                    i18n.t_arg(
+                        "tr-saved-where",
+                        "path",
+                        &ed.save_path.display().to_string(),
+                    ),
                 ))
                 .small()
                 .weak(),
@@ -1201,7 +1230,8 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
         if !ed.message.is_empty() {
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(&ed.message).color(egui::Color32::from_rgb(200, 120, 40)),
+                    egui::RichText::new(rtl::v(ui, &ed.message))
+                        .color(egui::Color32::from_rgb(200, 120, 40)),
                 )
                 .wrap(),
             );
@@ -1210,7 +1240,7 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
         ui.horizontal(|ui| {
             ui.add_enabled_ui(f.can_translate, |ui| {
                 if ui
-                    .button(format!(
+                    .button(rtl::t(format!(
                         "{}  {}",
                         i18n.t("tr-save"),
                         crate::ui::app::key_text(
@@ -1219,13 +1249,13 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                             egui::Modifiers::COMMAND,
                             egui::Key::S
                         )
-                    ))
+                    )))
                     .clicked()
                 {
                     actions.push(TrAction::Save);
                 }
             });
-            if ui.button(i18n.t("tr-reload")).clicked() {
+            if ui.button(rtl::t(i18n.t("tr-reload"))).clicked() {
                 if ed.dirty {
                     ed.confirm = Some(Pending::Reload);
                 } else {
@@ -1233,7 +1263,7 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(i18n.t("btn-close")).clicked() {
+                if ui.button(rtl::t(i18n.t("btn-close"))).clicked() {
                     if ed.dirty {
                         ed.confirm = Some(Pending::Close);
                     } else {
@@ -1242,8 +1272,8 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                 }
                 ui.add_enabled_ui(f.can_translate, |ui| {
                     if ui
-                        .button(i18n.t("tr-send"))
-                        .on_hover_text(i18n.t("tr-send-tip"))
+                        .button(rtl::t(i18n.t("tr-send")))
+                        .on_hover_text(rtl::tip(i18n.t("tr-send-tip")))
                         .clicked()
                     {
                         actions.push(TrAction::Send);
@@ -1273,14 +1303,15 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                 ui,
                 key_w,
                 row_h,
-                egui::Label::new(egui::RichText::new(i18n.t("tr-col-key")).strong()),
+                egui::Label::new(egui::RichText::new(rtl::t(i18n.t("tr-col-key"))).strong()),
             );
             cell(
                 ui,
                 col_w,
                 row_h,
                 egui::Label::new(
-                    egui::RichText::new(i18n.t_arg("tr-col-label", "lang", &lang_label)).strong(),
+                    egui::RichText::new(rtl::t(i18n.t_arg("tr-col-label", "lang", &lang_label)))
+                        .strong(),
                 ),
             );
             cell(
@@ -1288,7 +1319,8 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                 col_w,
                 row_h,
                 egui::Label::new(
-                    egui::RichText::new(i18n.t_arg("tr-col-trans", "lang", &trans_label)).strong(),
+                    egui::RichText::new(rtl::t(i18n.t_arg("tr-col-trans", "lang", &trans_label)))
+                        .strong(),
                 ),
             );
         });
@@ -1310,28 +1342,35 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                 ui.horizontal(|ui| {
                     let e = &mut ed.entries[idx];
                     let key = cell(ui, key_w, row_h, {
-                        let mut t = egui::RichText::new(&e.key).monospace();
+                        let mut t = egui::RichText::new(rtl::t(&e.key)).monospace();
                         if selected {
                             t = t.background_color(sel_bg).color(sel_fg);
                         }
-                        egui::Label::new(t).truncate().sense(egui::Sense::click())
+                        egui::Label::new(rtl::t(t))
+                            .truncate()
+                            .sense(egui::Sense::click())
                     })
-                    .on_hover_text(&e.key);
+                    .on_hover_text(rtl::tip(&e.key));
                     if key.clicked() {
                         ed.cursor = vi;
                     }
-                    cell(ui, col_w, row_h, egui::Label::new(&e.display).truncate())
-                        .on_hover_text(&e.label_value);
+                    cell(
+                        ui,
+                        col_w,
+                        row_h,
+                        egui::Label::new(rtl::t(&e.display)).truncate(),
+                    )
+                    .on_hover_text(rtl::tip(&e.label_value));
                     match &e.complex {
                         Some(raw) => {
                             cell(
                                 ui,
                                 col_w,
                                 row_h,
-                                egui::Label::new(egui::RichText::new(raw).weak().italics())
+                                egui::Label::new(egui::RichText::new(rtl::t(raw)).weak().italics())
                                     .truncate(),
                             )
-                            .on_hover_text(i18n.t("tr-selector-readonly"));
+                            .on_hover_text(rtl::tip(i18n.t("tr-selector-readonly")));
                         }
                         None => {
                             let problem = e.problem();
@@ -1344,9 +1383,9 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
                             }
                             let resp = ui.add_sized([col_w, row_h], edit);
                             let resp = match problem {
-                                Some(k) => resp.on_hover_text(
+                                Some(k) => resp.on_hover_text(rtl::tip(
                                     i18n.t_args("tr-token-error", &[("n", &k.to_string())]),
-                                ),
+                                )),
                                 None => resp,
                             };
                             if resp.gained_focus() {
@@ -1385,19 +1424,19 @@ pub fn body(ui: &mut egui::Ui, ed: &mut TrEditor, f: &Feed) -> Vec<TrAction> {
     // ---- « Discard the unsaved changes? » -----------------------------------
     if let Some(pending) = ed.confirm.clone() {
         let mut answer = None;
-        egui::Window::new(i18n.t("tr-title"))
+        egui::Window::new(rtl::t(i18n.t("tr-title")))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ui.ctx(), |ui| {
-                ui.label(i18n.t("tr-reload-confirm"));
+                ui.label(rtl::v(ui, i18n.t("tr-reload-confirm")));
                 ui.horizontal(|ui| {
-                    if ui.button(i18n.t("btn-yes")).clicked()
+                    if ui.button(rtl::t(i18n.t("btn-yes"))).clicked()
                         || ui.input(|i| i.key_pressed(egui::Key::Enter))
                     {
                         answer = Some(true);
                     }
-                    if ui.button(i18n.t("btn-no")).clicked()
+                    if ui.button(rtl::t(i18n.t("btn-no"))).clicked()
                         || ui.input(|i| i.key_pressed(egui::Key::Escape))
                     {
                         answer = Some(false);

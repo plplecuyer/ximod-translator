@@ -2,6 +2,7 @@
 //! dictionaries of the file, in a background thread; the pairs found, and
 //! the chosen translation copied or put in the line being edited.
 
+use crate::ui::rtl;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -237,7 +238,7 @@ impl XimodApp {
             egui::Panel::bottom("ximod-concord-hint").show(vui, |ui| {
                 let key = super::cmd_text(vctx, crate::shortcuts::Cmd::Concord, &self.i18n);
                 ui.label(
-                    egui::RichText::new(self.i18n.t_arg("concord-hint", "key", &key))
+                    egui::RichText::new(rtl::v(ui, self.i18n.t_arg("concord-hint", "key", &key)))
                         .weak()
                         .small(),
                 );
@@ -358,7 +359,7 @@ impl XimodApp {
         let mut relaunch = false;
         // ---- 1. The term and 2. the options.
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(self.i18n.t("concord-term")).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("concord-term"))).strong());
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.concord_win.term)
                     .id(egui::Id::unique("ximod-concord-term"))
@@ -389,13 +390,13 @@ impl XimodApp {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             let o = &mut self.concord_win.opts;
             changed |= ui
-                .checkbox(&mut o.whole_word, self.i18n.t("concord-whole-word"))
+                .checkbox(&mut o.whole_word, rtl::t(self.i18n.t("concord-whole-word")))
                 .changed();
             changed |= ui
-                .checkbox(&mut o.in_trans, self.i18n.t("concord-in-trans"))
+                .checkbox(&mut o.in_trans, rtl::t(self.i18n.t("concord-in-trans")))
                 .changed();
             changed |= ui
-                .checkbox(&mut o.mod_only, self.i18n.t("concord-mod-only"))
+                .checkbox(&mut o.mod_only, rtl::t(self.i18n.t("concord-mod-only")))
                 .changed();
         });
         if changed {
@@ -443,7 +444,7 @@ impl XimodApp {
             })
         };
         if let Some(scope) = scope {
-            ui.label(egui::RichText::new(scope).weak().small());
+            ui.label(egui::RichText::new(rtl::v(ui, scope)).weak().small());
         }
         // The result line.
         let head = if w.too_short {
@@ -470,7 +471,7 @@ impl XimodApp {
             if w.searching {
                 ui.spinner();
             }
-            ui.label(egui::RichText::new(head).strong());
+            ui.label(egui::RichText::new(rtl::v(ui, head)).strong());
         });
         // ---- 4. The pair chosen, at the bottom.
         let pair = self
@@ -494,7 +495,7 @@ impl XimodApp {
             .resizable(false)
             .show(ui, |ui| {
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(self.i18n.t("concord-pair")).strong());
+                ui.label(egui::RichText::new(rtl::v(ui, self.i18n.t("concord-pair"))).strong());
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     match &pair {
@@ -510,17 +511,17 @@ impl XimodApp {
                 });
                 ui.horizontal(|ui| {
                     if let Some(m) = &self.concord_win.message {
-                        ui.label(egui::RichText::new(m).weak());
+                        ui.label(egui::RichText::new(rtl::v(ui, m)).weak());
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let r = ui.add_enabled(
                             pair.is_some() && can_insert,
                             egui::Button::new(
-                                egui::RichText::new(self.i18n.t("concord-insert")).strong(),
+                                egui::RichText::new(rtl::t(self.i18n.t("concord-insert"))).strong(),
                             ),
                         );
                         let r = if pair.is_some() && !can_insert {
-                            r.on_disabled_hover_text(self.i18n.t("concord-insert-tip"))
+                            r.on_disabled_hover_text(rtl::tip(self.i18n.t("concord-insert-tip")))
                         } else {
                             r
                         };
@@ -532,7 +533,7 @@ impl XimodApp {
                         if ui
                             .add_enabled(
                                 pair.is_some(),
-                                egui::Button::new(self.i18n.t("concord-copy")),
+                                egui::Button::new(rtl::t(self.i18n.t("concord-copy"))),
                             )
                             .clicked()
                             && let Some(p) = &pair
@@ -611,7 +612,7 @@ impl XimodApp {
                 .header(row_h, |mut h| {
                     for t in &headers {
                         h.col(|ui| {
-                            ui.strong(t);
+                            ui.strong(rtl::v(ui, t));
                         });
                     }
                 })
@@ -621,26 +622,42 @@ impl XimodApp {
                         let p = &f.pairs[i];
                         row.set_selected(picked == Some(i));
                         row.col(|ui| {
-                            ui.add(egui::Label::new(lit(&p.source, src_rtl)).selectable(false))
-                                .on_hover_text(&p.source);
+                            ui.add(
+                                egui::Label::new(rtl::v(ui, lit(&p.source, src_rtl)))
+                                    .selectable(false),
+                            )
+                            .on_hover_text(rtl::tip(&p.source));
                         });
                         row.col(|ui| {
-                            ui.add(egui::Label::new(lit(&p.trans, tgt_rtl)).selectable(false))
-                                .on_hover_text(&p.trans);
+                            ui.add(
+                                egui::Label::new(rtl::v(ui, lit(&p.trans, tgt_rtl)))
+                                    .selectable(false),
+                            )
+                            .on_hover_text(rtl::tip(&p.trans));
                         });
                         row.col(|ui| {
-                            ui.add(egui::Label::new(&p.dict).truncate().selectable(false));
+                            ui.add(
+                                egui::Label::new(rtl::v(ui, &p.dict))
+                                    .truncate()
+                                    .selectable(false),
+                            );
                         });
                         row.col(|ui| {
                             let rec = if p.record.is_empty() {
-                                egui::RichText::new(&text_only).weak()
+                                egui::RichText::new(rtl::t(&text_only)).weak()
                             } else {
-                                egui::RichText::new(&p.record).monospace()
+                                egui::RichText::new(rtl::t(&p.record)).monospace()
                             };
-                            ui.add(egui::Label::new(rec).truncate().selectable(false));
+                            ui.add(
+                                egui::Label::new(rtl::v(ui, rec))
+                                    .truncate()
+                                    .selectable(false),
+                            );
                         });
                         row.col(|ui| {
-                            ui.add(egui::Label::new(p.count.to_string()).selectable(false));
+                            ui.add(
+                                egui::Label::new(rtl::v(ui, p.count.to_string())).selectable(false),
+                            );
                         });
                         let r = row.response();
                         if r.clicked() {
@@ -662,7 +679,8 @@ impl XimodApp {
             copy = Some(p.trans.clone());
         }
         if let Some(t) = copy {
-            ui.ctx().copy_text(t);
+            ui.ctx()
+                .copy_text(crate::i18n::strip_isolates(&t).into_owned());
             self.concord_win.message = Some(self.i18n.t("concord-copied"));
         }
         if let Some(t) = insert {

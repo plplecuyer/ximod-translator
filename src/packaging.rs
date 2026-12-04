@@ -3,7 +3,7 @@
 //! layout Mod Organizer 2 and Vortex expect for the game, with an optional
 //! `fomod/info.xml`, and zip it.
 //!
-//! The layout follows the game family (manual § 19): Creation Engine games
+//! The layout follows the game family (manual § 20): Creation Engine games
 //! install relative to `Data` (plugins at the root, `Strings/` for STRINGS,
 //! `SKSE/Plugins/DynamicStringDistributor/<plugin>/` for DSD); Morrowind
 //! relative to `Data Files`; Oblivion Remastered puts PAK / UCAS / UTOC under

@@ -3,6 +3,7 @@
 //! and the folding, the account, the four lists, the CSV report and the
 //! merge into a dictionary.
 
+use crate::ui::rtl;
 use crate::ui::theme::ComboField as _;
 use std::path::PathBuf;
 
@@ -248,7 +249,7 @@ impl XimodApp {
         ui.horizontal(|ui| {
             ui.add_sized(
                 [24.0, 18.0],
-                egui::Label::new(egui::RichText::new(&label).strong()),
+                egui::Label::new(egui::RichText::new(rtl::v(ui, &label)).strong()),
             );
             let shown = side
                 .doc
@@ -256,12 +257,12 @@ impl XimodApp {
                 .map(|d| d.1.clone())
                 .unwrap_or_else(|| none.clone());
             egui::ComboBox::from_id_salt(if b { "ximod-cmp-b" } else { "ximod-cmp-a" })
-                .selected_text(shown)
+                .selected_text(rtl::t(shown))
                 .width(260.0)
                 .show_field(ui, |ui| {
-                    ui.selectable_value(&mut side.doc, None, &none);
+                    ui.selectable_value(&mut side.doc, None, rtl::t(&none));
                     for (s, n) in &docs {
-                        ui.selectable_value(&mut side.doc, Some(*s), n);
+                        ui.selectable_value(&mut side.doc, Some(*s), rtl::t(n));
                     }
                 });
             ui.add_enabled(
@@ -269,7 +270,7 @@ impl XimodApp {
                 egui::TextEdit::singleline(&mut side.path).desired_width(420.0),
             );
             if ui
-                .add_enabled(side.doc.is_none(), egui::Button::new(&browse))
+                .add_enabled(side.doc.is_none(), egui::Button::new(rtl::t(&browse)))
                 .clicked()
                 && let Some(p) = rfd::FileDialog::new().pick_file()
             {
@@ -292,15 +293,15 @@ impl XimodApp {
         );
         let mut run = false;
         ui.horizontal(|ui| {
-            ui.label(&l_mode);
-            ui.radio_value(&mut self.compare_win.mode, Mode::Record, &l_rec);
-            ui.radio_value(&mut self.compare_win.mode, Mode::Text, &l_text);
-            ui.checkbox(&mut self.compare_win.fold, &l_fold);
-            if ui.button(&l_run).clicked() {
+            ui.label(rtl::v(ui, &l_mode));
+            ui.radio_value(&mut self.compare_win.mode, Mode::Record, rtl::t(&l_rec));
+            ui.radio_value(&mut self.compare_win.mode, Mode::Text, rtl::t(&l_text));
+            ui.checkbox(&mut self.compare_win.fold, rtl::t(&l_fold));
+            if ui.button(rtl::t(&l_run)).clicked() {
                 run = true;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(&l_close).clicked() {
+                if ui.button(rtl::t(&l_close)).clicked() {
                     self.compare_win.closing = true;
                 }
             });
@@ -310,7 +311,7 @@ impl XimodApp {
         }
         let t = |k: &str| self.i18n.t(k);
         if let Some(e) = &self.compare_win.error {
-            ui.colored_label(ui.visuals().error_fg_color, e);
+            ui.colored_label(ui.visuals().error_fg_color, rtl::v(ui, e));
         }
         let Some(r) = self.compare_win.report.clone() else {
             return;
@@ -331,7 +332,7 @@ impl XimodApp {
         if r.mode == Some(Mode::Text) && self.compare_win.mode == Mode::Record {
             summary = self.i18n.dash(&summary, &t("compare-text-fallback"));
         }
-        ui.label(egui::RichText::new(summary).strong());
+        ui.label(egui::RichText::new(rtl::v(ui, summary)).strong());
         ui.horizontal(|ui| {
             for (c, k) in [
                 (Category::Diff, "compare-tab-diff"),
@@ -340,7 +341,7 @@ impl XimodApp {
                 (Category::OnlyB, "compare-tab-b"),
             ] {
                 let label = self.i18n.t_arg(k, "n", &r.count(c).to_string());
-                ui.selectable_value(&mut self.compare_win.tab, c, label);
+                ui.selectable_value(&mut self.compare_win.tab, c, rtl::t(label));
             }
         });
         ui.separator();
@@ -360,7 +361,7 @@ impl XimodApp {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_win.csv).desired_width(380.0),
                     );
-                    if ui.button(&l_export).clicked() {
+                    if ui.button(rtl::t(&l_export)).clicked() {
                         export = true;
                     }
                 });
@@ -369,14 +370,14 @@ impl XimodApp {
                         egui::TextEdit::singleline(&mut self.compare_win.merge_out)
                             .desired_width(380.0),
                     );
-                    ui.radio_value(&mut self.compare_win.prefer, Prefer::A, &pa);
-                    ui.radio_value(&mut self.compare_win.prefer, Prefer::B, &pb);
-                    if ui.button(&l_merge).clicked() {
+                    ui.radio_value(&mut self.compare_win.prefer, Prefer::A, rtl::t(&pa));
+                    ui.radio_value(&mut self.compare_win.prefer, Prefer::B, rtl::t(&pb));
+                    if ui.button(rtl::t(&l_merge)).clicked() {
                         merge = true;
                     }
                 });
                 if let Some(m) = &self.compare_win.message {
-                    ui.label(egui::RichText::new(m).weak());
+                    ui.label(egui::RichText::new(rtl::v(ui, m)).weak());
                 }
             });
         // The list of the tab.
@@ -399,7 +400,7 @@ impl XimodApp {
         let mut reveal: Option<(bool, usize)> = None;
         let head: Vec<egui::RichText> = heads
             .iter()
-            .map(|h| egui::RichText::new(h).strong())
+            .map(|h| egui::RichText::new(rtl::t(h)).strong())
             .collect();
         super::scan_window::table_row(
             ui,
@@ -456,7 +457,10 @@ impl XimodApp {
             let (na, nb) = self.compare_win.names.clone();
             let csv = compare::to_csv(&r, &na, &nb);
             self.compare_win.message = Some(
-                match crate::config::paths::write_atomic(&path, csv.as_bytes()) {
+                match crate::config::paths::write_atomic(
+                    &path,
+                    crate::i18n::strip_isolates(&csv).as_bytes(),
+                ) {
                     Ok(()) => self
                         .i18n
                         .t_arg("scan-exported", "path", &path.display().to_string()),

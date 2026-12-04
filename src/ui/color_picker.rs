@@ -2,6 +2,7 @@
 //! two tabs only: **Couleur de l'index** (the ACI palette grid) and **Couleurs
 //! vraies** (a hue/saturation area + luminance slider + HSL/RGB fields).
 
+use crate::ui::rtl;
 use eframe::egui::{self, Color32, CornerRadius, Rect, Sense, Stroke, pos2, vec2};
 
 use crate::color;
@@ -106,8 +107,12 @@ impl ColorPicker {
     pub fn ui(&mut self, ui: &mut egui::Ui, i18n: &I18n) -> Option<(PickerTarget, (u8, u8, u8))> {
         let mut committed = None;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.tab, Tab::Index, i18n.t("picker-index-tab"));
-            ui.selectable_value(&mut self.tab, Tab::True, i18n.t("picker-true-tab"));
+            ui.selectable_value(
+                &mut self.tab,
+                Tab::Index,
+                rtl::t(i18n.t("picker-index-tab")),
+            );
+            ui.selectable_value(&mut self.tab, Tab::True, rtl::t(i18n.t("picker-true-tab")));
         });
         ui.separator();
         match self.tab {
@@ -125,15 +130,15 @@ impl ColorPicker {
                 Stroke::new(1.0_f32, Color32::GRAY),
                 egui::StrokeKind::Middle,
             );
-            ui.label(format!("{},{},{}", self.r, self.g, self.b));
+            ui.label(rtl::v(ui, format!("{},{},{}", self.r, self.g, self.b)));
             ui.add_space(12.0);
-            if ui.button(i18n.t("btn-ok")).clicked() {
+            if ui.button(rtl::t(i18n.t("btn-ok"))).clicked() {
                 if let Some(t) = self.target {
                     committed = Some((t, self.rgb()));
                 }
                 self.open = false;
             }
-            if ui.button(i18n.t("btn-cancel")).clicked() {
+            if ui.button(rtl::t(i18n.t("btn-cancel"))).clicked() {
                 self.open = false;
             }
         });
@@ -147,7 +152,7 @@ impl ColorPicker {
     // ---- Tab 1: ACI index palette -----------------------------------------
 
     fn index_tab(&mut self, ui: &mut egui::Ui, i18n: &I18n) {
-        ui.label(i18n.t("picker-aci-label"));
+        ui.label(rtl::v(ui, i18n.t("picker-aci-label")));
         let cols = color::ACI_HUES;
         let rows = color::ACI_SHADES;
         let cell = vec2(20.0, 16.0);
@@ -195,7 +200,7 @@ impl ColorPicker {
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label(i18n.t("picker-color-field"));
+            ui.label(rtl::v(ui, i18n.t("picker-color-field")));
             let mut v = self.index as i32;
             if ui
                 .add(egui::DragValue::new(&mut v).range(1..=255).speed(1.0))
@@ -264,7 +269,7 @@ impl ColorPicker {
             self.luminance_slider(ui);
             ui.add_space(8.0);
             ui.vertical(|ui| {
-                ui.label(i18n.t("picker-stored-rgb"));
+                ui.label(rtl::v(ui, i18n.t("picker-stored-rgb")));
                 ui.add_space(6.0);
                 // Two aligned columns: right-aligned label (so the colons line up)
                 // and the value (all values start at the same x).
@@ -280,10 +285,10 @@ impl ColorPicker {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    ui.label(i18n.t_arg("label-colon", "a", &name));
+                                    ui.label(rtl::v(ui, i18n.t_arg("label-colon", "a", &name)));
                                 },
                             );
-                            ui.label(val.to_string());
+                            ui.label(rtl::v(ui, val.to_string()));
                             ui.end_row();
                         }
                     });
@@ -291,7 +296,7 @@ impl ColorPicker {
         });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label(i18n.t("picker-rgb-input"));
+            ui.label(rtl::v(ui, i18n.t("picker-rgb-input")));
             let mut text = format!("{},{},{}", self.r, self.g, self.b);
             if ui
                 .add(egui::TextEdit::singleline(&mut text).desired_width(120.0))
@@ -312,7 +317,7 @@ impl ColorPicker {
         comp: Component,
     ) {
         ui.vertical(|ui| {
-            ui.label(label);
+            ui.label(rtl::v(ui, label));
             let mut v = match comp {
                 Component::H => self.h,
                 Component::S => self.s,
